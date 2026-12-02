@@ -5,10 +5,21 @@
 #include <BLEScan.h>
 #include <BLEAdvertisedDevice.h>
 
-#include "secrets.h"  // WIFI_SSID, WIFI_PASS, DB_URL: copy secrets.example.h to secrets.h (git ignores it)
+#include "secrets.h"  // WIFI_SSID, WIFI_PASS, DB_URL, DB_AUTH: copy secrets.example.h
+                     // to secrets.h (git ignores it). Re-copy it when flashing
+                     // 1.4 — it gained the optional DB_AUTH line.
+
+// ESP-IDF certificate bundle (Mozilla roots, including the Google Trust
+// Services roots Firebase uses), linked by the Arduino core (3.x default).
+// Used by tls.setCACertBundle() below so the server's certificate is actually
+// verified. If the linker can't find these symbols, pin the single Firebase
+// root instead — see receiver/root_ca.example.h (copy it to root_ca.h first;
+// the real cert file is git-ignored).
+extern const uint8_t x509_crt_bundle_start[] asm("_binary_x509_crt_bundle_start");
+extern const uint8_t x509_crt_bundle_end[] asm("_binary_x509_crt_bundle_end");
 
 // ---- Config (same for all receivers) ----
-const char* FW_VER    = "1.3";
+const char* FW_VER    = "1.4";  // 1.4: TLS bundle verification + optional DB_AUTH; RSSI measurement unchanged, so 1.3 calibrations stay valid
 const int   MAX_TAGS  = 16;
 const unsigned long REPORT_MS    = 1000;   // one reading per tag per second
 const unsigned long HEARTBEAT_MS = 10000;
@@ -70,7 +81,14 @@ void connectWiFi() {
 
 int patch(const String& path, const String& json) {
   if (WiFi.status() != WL_CONNECTED) { Serial.println("WiFi down, skip"); return -1; }
-  http.begin(tls, String(DB_URL) + path);
+  // Optional auth: when DB_AUTH is set in secrets.h the token rides on the
+  // REST URL (?auth=...). Empty DB_AUTH keeps the old no-token behaviour.
+  // A database secret bypasses security rules — it is a stepping stone, not
+  // the end state (see database.rules.json); rotate it if it ever leaks and
+  // move receivers to per-device auth when the dashboard rules are hardened.
+  String url = String(DB_URL) + path;
+  if (DB_AUTH[0] != '\0') url += "?auth=" + String(DB_AUTH);
+  http.begin(tls, url);
   http.addHeader("Content-Type", "application/json");
   int code = http.PATCH(json);
   http.end();
@@ -135,7 +153,16 @@ void setup() {
 
   WiFi.mode(WIFI_STA);
   connectWiFi();
-  tls.setInsecure();
+  // TLS: verify the server against the ESP-IDF certificate bundle (Arduino
+  // core 3.x). The old tls.setInsecure() accepted ANY certificate, so anyone
+  // on the network could impersonate Firebase and read the Wi-Fi password out
+  // of the traffic. No silent fallback: if the handshake fails the PATCH
+  // returns a negative code and the watchdog restarts after 2 min — check the
+  // Serial Monitor on first flash of 1.4. If verification fails, pin the
+  // single Firebase root instead (receiver/root_ca.example.h) — do NOT re-add
+  // setInsecure(). Note: Firebase chains to Google Trust Services roots
+  // (cross-signed by GlobalSign), NOT to ISRG Root X1 (Let's Encrypt).
+  tls.setCACertBundle(x509_crt_bundle_start, x509_crt_bundle_end - x509_crt_bundle_start);
   http.setReuse(true);
 
   BLEDevice::init("");

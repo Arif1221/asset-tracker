@@ -21,6 +21,16 @@ void setup() {
 
   NimBLEDevice::init("");
 
+  // Transmit at +9 dBm (was dropped in the NimBLE rewrite; without this every
+  // distance reads too far). Verified API: current NimBLE-Arduino (Arduino ESP32
+  // core 3.x, esp-nimble-cpp 2.x) is setPower(int8_t dbm, type = All) — so
+  // setPower(9) is +9 dBm. The older 1.x form setPower(ESP_PWR_LVL_P9) takes an
+  // enum and must NOT be used here: on ESP32-S3 it quantises to +12 dBm.
+  // Recalibrate after flashing: TX power changes every saved calibration point.
+  if (!NimBLEDevice::setPower(9)) {
+    Serial.println("WARN: NimBLE setPower(9) failed, using default TX power");
+  }
+
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
 
   NimBLEAdvertisementData data;

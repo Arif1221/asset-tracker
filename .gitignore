@@ -1,10 +1,20 @@
 # dependencies and builds
 node_modules/
 dist/
+build/
 
 # secrets: never commit (templates: dashboard/.env.example, receiver/secrets.example.h)
 .env
+.env.*
+!.env.example
 receiver/secrets.h
+receiver/root_ca.h
+*.pem
+*.key
+
+# OS / editor
+.DS_Store
+Thumbs.db
 
 # local tool state
 .gemini/

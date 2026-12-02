@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useDb } from "../lib/db";
 import { DEFAULTS } from "../config";
 import { approx, makeModel, signalOf, trimmedMean } from "../lib/distance";
+import { RssiKalman, medianFilter, PositionTracker } from "../lib/filter";
 import { solvePosition } from "../lib/position";
+import { nextZoneState } from "../lib/zone";
 
 /*
   All live state of the system, derived in one place:
@@ -62,8 +64,13 @@ export function useTracker() {
 
   const measureOf = (rx, tag) => calibration[rx]?.tags?.[tag]?.measure || "rssi";
 
-  // ---- smoothing: trimmed mean of the last N readings per receiver+tag ----
+  // ---- smoothing: per-pair Kalman filter on raw RSSI, then a median over
+  // the last N filtered values. The RAW readings stay in rawRef (20 s window)
+  // and are exposed as rawRssiByPair below — never throw raw data away before
+  // filtering, or the filter can't be tuned offline later.
   const rawRef = useRef({});
+  const kalmanRef = useRef({});
+  const filteredRef = useRef({});
   const zoneStateRef = useRef({});
   const [smooth, setSmooth] = useState({});
   useEffect(() => {
@@ -73,14 +80,26 @@ export function useTracker() {
       for (const [tag, r] of Object.entries(tagMap || {})) {
         const k = `${rx}|${tag}`;
         let arr = (h[k] || []).filter((a) => r.ts - a.ts < 20000);
-        if (!arr.length || arr[arr.length - 1].ts !== r.ts) arr.push({ ts: r.ts, rssi: signalOf(r, measureOf(rx, tag)) });
-        if (arr.length > smoothN) arr = arr.slice(-smoothN);
+        const raw = signalOf(r, measureOf(rx, tag));
+        const isNew = !arr.length || arr[arr.length - 1].ts !== r.ts;
+        if (isNew) arr.push({ ts: r.ts, rssi: raw });
+        if (arr.length > Math.max(smoothN, 5)) arr = arr.slice(-Math.max(smoothN, 5));
         h[k] = arr;
-        out[k] = trimmedMean(arr.map((a) => a.rssi));
+        if (isNew) {
+          const kal = kalmanRef.current[k] || (kalmanRef.current[k] = new RssiKalman({ q: cfg.kalmanQ, r: cfg.kalmanR }));
+          kal.q = cfg.kalmanQ;
+          kal.r = cfg.kalmanR;
+          const filtered = kal.update(raw);
+          const farr = filteredRef.current[k] || (filteredRef.current[k] = []);
+          if (Number.isFinite(filtered)) farr.push(filtered);
+          if (farr.length > smoothN) farr.splice(0, farr.length - smoothN);
+        }
+        const farr = filteredRef.current[k] || [];
+        out[k] = medianFilter(farr) ?? trimmedMean(arr.map((a) => a.rssi));
       }
     }
     setSmooth(out);
-  }, [live, smoothN, calibration]);
+  }, [live, smoothN, calibration, cfg.kalmanQ, cfg.kalmanR]);
 
   // ---- receivers ----
   const W = Number(room.w) || 5;
@@ -101,19 +120,34 @@ export function useTracker() {
     });
   }, [live, heartbeats, layout, serverNow, W, H, cfg.rxOfflineSec, lostMs]);
 
-  // ---- position smoothing: each new scan moves the dot only part of the way toward the new fix ----
+  // ---- position tracking: constant-velocity Kalman tracker on (x, y), then
+  // the existing glide + stillness deadband on top of the tracked point.
+  // A fix whose distance residual is worse than posRejectM is dropped and the
+  // last good dot is kept (flagged via posRef.current[id].rejected) instead of
+  // letting one noisy scan throw the dot across the room. Fresh fixes after a
+  // gap are always accepted — there is no track to compare them against yet.
   const posRef = useRef({});
   const smoothPos = (id, fix, sig) => {
     const prev = posRef.current[id];
-    if (!fix) return null; // keep the old track so a short gap doesn't make the dot jump on return
+    if (!fix) return prev?.pos ?? null; // keep the old track so a short gap doesn't make the dot jump on return
     if (prev && prev.sig === sig) return prev.pos; // clock tick, no new scan: keep the dot still
     const fresh = !prev || serverNow - prev.at > lostMs;
+    const rejected = !fresh && Number.isFinite(fix.residual) && fix.residual > cfg.posRejectM;
+    if (rejected) {
+      posRef.current[id] = { ...prev, sig, rejected: true, at: serverNow };
+      return prev.pos;
+    }
+    const tracker = fresh || !prev.tracker
+      ? new PositionTracker(fix.x, fix.y, { maxSpeedMps: cfg.maxSpeedMs })
+      : prev.tracker;
+    const dtSec = fresh ? 1 : Math.max(0.1, (serverNow - prev.at) / 1000);
+    const tracked = tracker.update(fix, dtSec, Math.max(0.3, fix.err ?? 0.5));
     const a = fresh ? 1 : 1 - Math.min(0.95, Math.max(0, cfg.posSmooth));
-    const track = fresh ? fix : { x: prev.track.x + a * (fix.x - prev.track.x), y: prev.track.y + a * (fix.y - prev.track.y) };
+    const track = fresh ? tracked : { x: prev.track.x + a * (tracked.x - prev.track.x), y: prev.track.y + a * (tracked.y - prev.track.y) };
     // Stillness: the drawn dot only moves once the smoothed track has left a small circle around it
     const still = !fresh && Math.hypot(track.x - prev.pos.x, track.y - prev.pos.y) < cfg.posStillM;
     const pos = still ? { ...fix, x: prev.pos.x, y: prev.pos.y } : { ...fix, ...track };
-    posRef.current[id] = { sig, pos, track, at: serverNow };
+    posRef.current[id] = { sig, pos, track, at: serverNow, tracker, rejected: false };
     return pos;
   };
 
@@ -144,7 +178,7 @@ export function useTracker() {
           const r = tagMap[tag.id];
           const rssi = smooth[`${rx}|${tag.id}`] ?? signalOf(r, measureOf(rx, tag.id));
           const model = modelOf(rx, tag.id);
-          return { rx, rssi, ts: r.ts || 0, fresh: serverNow - (r.ts || 0) < lostMs, d: model.toM(rssi), dist: approx(rssi, model, cfg) };
+          return { rx, rssi, rawRssi: signalOf(r, measureOf(rx, tag.id)), ts: r.ts || 0, fresh: serverNow - (r.ts || 0) < lostMs, d: model.toM(rssi), dist: approx(rssi, model, cfg) };
         })
         .sort((a, b) => b.rssi - a.rssi);
       const recentReads = tag.reads.filter((r) => r.fresh);
@@ -153,34 +187,12 @@ export function useTracker() {
         const previous = zoneStateRef.current[tag.id];
         const signature = recentReads.map((r) => `${r.rx}:${r.ts}`).sort().join("|");
         const previousRead = previous && recentReads.find((r) => r.rx === previous.zone);
-        let assigned = best.rx;
-        let settling = false;
-
-        // A new receiver must win 3 distinct scans by a clear margin before the
-        // visible zone changes. This filters distance jitter around zone borders.
-        if (previous && previous.zone !== best.rx && previousRead) {
-          const bothOutOfRange = !Number.isFinite(previousRead.d) && !Number.isFinite(best.d);
-          const margin = previousRead.d - best.d;
-          const clearlyCloser = (!Number.isFinite(previousRead.d) && Number.isFinite(best.d)) || (Number.isFinite(margin) && margin > tie(best.d));
-          if (bothOutOfRange || !clearlyCloser) {
-            assigned = previous.zone;
-            settling = assigned !== best.rx;
-            zoneStateRef.current[tag.id] = { zone: assigned, challenger: null, count: 0, signature };
-          } else {
-            const changedScan = signature !== previous.signature;
-            const count = (previous.challenger === best.rx ? previous.count : 0) + (changedScan ? 1 : 0);
-            settling = count < 3;
-            assigned = settling ? previous.zone : best.rx;
-            zoneStateRef.current[tag.id] = {
-              zone: assigned,
-              challenger: settling ? best.rx : null,
-              count: settling ? count : 0,
-              signature,
-            };
-          }
-        } else {
-          zoneStateRef.current[tag.id] = { zone: best.rx, challenger: null, count: 0, signature };
-        }
+        // 3-scan rule lives in lib/zone.js (tested there), including its
+        // stale-challenger self-check — see zone.js for the rules.
+        const state = nextZoneState(previous ?? null, best.rx, previousRead ?? null, best.d, tie, signature, serverNow);
+        zoneStateRef.current[tag.id] = state;
+        const assigned = state.zone;
+        const settling = state.settling;
 
         tag.zone = assigned;
         // distance/RSSI must describe the zone shown, not the challenger
@@ -199,6 +211,12 @@ export function useTracker() {
       }
       const fix = tag.fresh ? solvePosition(tag.reads, rxPos, cfg.maxRange, { w: W, h: H }, cfg.nearM, posRef.current[tag.id]?.pos) : null;
       tag.pos = smoothPos(tag.id, fix, tag.reads.filter((r) => r.fresh).map((r) => `${r.rx}:${r.ts}`).join("|"));
+      // Fix quality: residual/confidence from the solver, and whether this
+      // scan's fix was dropped for a bad residual (dot held at last good spot).
+      tag.posResidual = fix?.residual ?? null;
+      tag.posConfidence = fix?.confidence ?? null;
+      tag.posQuality = fix?.quality ?? null;
+      tag.posLowConfidence = posRef.current[tag.id]?.rejected === true;
     }
     return Object.values(out).sort((a, b) =>
       a.fresh === b.fresh ? label(a.id).localeCompare(label(b.id)) : a.fresh ? -1 : 1
@@ -217,7 +235,7 @@ export function useTracker() {
       if (!firstSeenRef.current[t.id]) firstSeenRef.current[t.id] = t.ts;
       const arr = h[t.id] || (h[t.id] = []);
       if (t.fresh && (!arr.length || arr[arr.length - 1].ts !== t.ts)) {
-        arr.push({ ts: t.ts, d: t.dist.d, rssi: t.rssi, zone: t.zone });
+        arr.push({ ts: t.ts, d: t.dist.d, rssi: t.rssi, rawRssi: (t.reads || []).find((r) => r.rx === t.zone)?.rawRssi ?? null, zone: t.zone });
         changed = true;
       }
       while (arr.length && arr[0].ts < cutoff) arr.shift();
@@ -264,5 +282,8 @@ export function useTracker() {
     live, devices, calibration, cfg, serverNow, connected, room: { W, H, features: room.features || {} },
     receivers, tags, smooth, events, label, zoneLabel, isNamed, modelOf,
     history: histRef.current, histTick, firstSeen: firstSeenRef.current,
+    // Raw (unfiltered) RSSI per receiver|tag, 20 s window — for offline filter
+    // tuning. Filtered values are in `smooth`; raw is kept, never discarded.
+    rawRssiByPair: rawRef.current,
   };
 }

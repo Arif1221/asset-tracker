@@ -2,7 +2,13 @@
   Estimate a tag's (x, y) from its distance to at least 3 non-collinear receivers.
   One receiver gives only a circle; two receivers leave two possible sides. Keep the
   map honest by returning no point until the 2D geometry can resolve a location.
+  Every fix carries its weighted RMS distance residual (`residual`, metres) and a
+  `confidence` 0-1 derived from it, so the dashboard can flag or drop shaky fixes
+  instead of showing a jumping dot. There is no hard-coded receiver count: any
+  number >= 3 works (a 4th receiver only improves the fit).
 */
+import { confidenceFromErr } from "./filter.js";
+
 const SWITCH = 0.7; // leave the answer near the last position only for one that fits at least 30% better
 
 export function solvePosition(reads, rxPos, maxD, room, nearM = 0.3, prev = null) {
@@ -31,7 +37,8 @@ export function solvePosition(reads, rxPos, maxD, room, nearM = 0.3, prev = null
   const near = pts.filter((p) => p.d <= nearM);
   if (near.length === 1) {
     const n = near[0];
-    return { x: n.x, y: n.y, err: Math.max(n.d, nearM / 2), used: pts, pinned: n.rx };
+    const pinnedErr = Math.max(n.d, nearM / 2);
+    return { x: n.x, y: n.y, err: pinnedErr, residual: pinnedErr, ...confidenceFromErr(pinnedErr, pts.length), used: pts, pinned: n.rx };
   }
 
   const wt = (p) => 1 / Math.max(p.d, 0.2) ** 2;
@@ -83,7 +90,7 @@ export function solvePosition(reads, rxPos, maxD, room, nearM = 0.3, prev = null
   if (c >= 1e6) return null;
   if (room) { x = Math.min(room.w, Math.max(0, x)); y = Math.min(room.h, Math.max(0, y)); }
   const err = Math.sqrt(pts.reduce((acc, p) => acc + wt(p) * (Math.hypot(x - p.x, y - p.y) - p.d) ** 2, 0) / ws);
-  return { x, y, err, used: pts };
+  return { x, y, err, residual: err, ...confidenceFromErr(err, pts.length), used: pts };
 }
 
 /* How far off a solved position could be (m). Drawn as the dashed circle on the map and
@@ -114,7 +121,11 @@ export function whyNoPosition(tag, receivers, label, room) {
   if (unplaced.length) return `Set where ${unplaced.map((r) => label(r.id)).join(", ")} ${unplaced.length > 1 ? "are" : "is"} in the room (not saved yet).`;
   const reads = tag.reads || [];
   const usable = reads.filter((r) => r.fresh && !r.dist?.far && Number.isFinite(r.d) && online.some((o) => o.id === r.rx));
-  if (usable.length < 3) {
+  // A weakly-heard ("far") receiver still helps place a tag: 2 distances + 1
+  // far hint can resolve the mirror case (see solvePosition). Only blame the
+  // receiver count when even that combination can't make a fix.
+  const farReads = reads.filter((r) => r.fresh && r.dist?.far && r.dist.floor > 0 && online.some((o) => o.id === r.rx));
+  if (usable.length < 3 && !(usable.length >= 2 && usable.length + farReads.length >= 3)) {
     const far = online.filter((o) => reads.some((r) => r.rx === o.id && r.fresh && r.dist?.far));
     const silent = online.filter((o) => !reads.some((r) => r.rx === o.id && r.fresh));
     const parts = [];
@@ -122,11 +133,16 @@ export function whyNoPosition(tag, receivers, label, room) {
     if (silent.length) parts.push(`${silent.map((r) => label(r.id)).join(", ")} can't hear it`);
     return `Only ${usable.length} of ${online.length} receivers give a distance: ${parts.join("; ")}.`;
   }
-  const pts = usable.map((r) => receivers.find((x) => x.id === r.rx));
+  // Collinearity is judged on every receiver that constrains the fix,
+  // distances and far hints alike — not only the distance ones.
+  const constraining = [...usable, ...farReads];
+  const pts = constraining.map((r) => receivers.find((x) => x.id === r.rx)).filter(Boolean);
   let area = 0;
   for (let i = 1; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
     area = Math.max(area, Math.abs((pts[i].x - pts[0].x) * (pts[j].y - pts[0].y) - (pts[i].y - pts[0].y) * (pts[j].x - pts[0].x)) / 2);
   }
   if (area < 0.05) return "The receivers are in a straight line, so the side can't be told. Move one off the line.";
-  return room ? `The estimate falls outside the ${room.W} × ${room.H} m room. Check the room size and receiver positions.` : "The estimate falls outside the room.";
+  const rw = room?.W ?? room?.w;
+  const rh = room?.H ?? room?.h;
+  return room ? `The estimate falls outside the ${rw} × ${rh} m room. Check the room size and receiver positions.` : "The estimate falls outside the room.";
 }

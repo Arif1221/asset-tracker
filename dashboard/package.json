@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node src/lib/distance.test.mjs && node src/lib/position.test.mjs && node src/lib/room.test.mjs && node src/lib/filter.test.mjs && node src/lib/zone.test.mjs"
   },
   "dependencies": {
     "firebase": "^12.4.0",

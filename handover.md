@@ -2,7 +2,7 @@
 
 **Prepared:** 23 November 2026  
 **Project root:** `D:\Projects\Assest tracking`  
-**Current status:** BLE tags are being received and pair-specific calibration is available. The dashboard now applies a longer RSSI smoothing window and waits for stable evidence before changing a tag’s zone.
+**Current status:** BLE tags are being received and pair-specific calibration is available. The dashboard now applies a longer RSSI smoothing window and waits for stable evidence before changing a tag’s zone. 30 Nov 2026 fix pass: Kalman RSSI + position tracking, fix confidence, locked Firebase rules file (not deployed), TLS verification in receiver 1.4 (not flashed), `npm test` — see FIX-REPORT.md and TODO.md for what still needs BX on hardware.
 
 ## 1. Purpose and current behavior
 
@@ -49,7 +49,7 @@ The dashboard intentionally reports missing Firebase variables rather than allow
 
 ### Tag firmware
 
-`tag/tag.ino` derives a stable `TAG_XXXXXX` ID from the ESP32 MAC, advertises that ID as the BLE device name, sets advertising power to `ESP_PWR_LVL_P9`, and advertises at a nominal 100 ms interval. It prints the ID to Serial every five seconds.
+`tag/tag.ino` derives a stable `TAG_XXXXXX` ID from the ESP32 MAC, advertises that ID as the BLE device name, sets advertising power to +9 dBm with `NimBLEDevice::setPower(9)` (fixed 30 Nov 2026 — the setting had been dropped in the NimBLE rewrite; the current NimBLE-Arduino 2.x API for Arduino ESP32 core 3.x takes dBm, so `setPower(9)` is +9 dBm, while the old 1.x `setPower(ESP_PWR_LVL_P9)` enum form must not be used), and advertises at a nominal 100 ms interval. It prints the ID to Serial once at startup. **Reflash every tag, then recalibrate every pair** — TX power changes all saved calibration points.
 
 ### Receiver firmware
 
@@ -64,9 +64,9 @@ The receiver reports measurements; distance and zone calculations stay in the br
 ### Firmware setup and security notes
 
 - The receiver source currently contains Wi-Fi configuration directly in the sketch. Do not publish those values. Move them to a private configuration file or a provisioning flow before sharing source publicly.
-- TLS verification is disabled in the receiver (`setInsecure()`). This is convenient for the prototype but does not authenticate the database server. Replace it with the appropriate trusted root certificate before production use.
-- Firebase web configuration is supplied through `.env`; database authorization still depends on Realtime Database security rules. No rules file is present in this project tree, so confirm the rules in Firebase Console. Do not leave an open/test-mode database for real assets.
-- `arduino-cli` was not available in the inspected environment. The firmware source has not been compiled as part of this handover.
+- TLS verification is enabled in receiver firmware 1.4: the receiver verifies the server against the ESP-IDF certificate bundle (`tls.setCACertBundle(...)` in `receiver/receiver.ino`). The old `tls.setInsecure()` is gone. This still needs a device test on first flash (see TODO.md). If the bundle fails to link or verify, pin the single Firebase root per `receiver/root_ca.example.h` — never re-add `setInsecure()`. Note the Firebase chain ends at Google Trust Services roots (cross-signed by GlobalSign), not ISRG Root X1.
+- Firebase web configuration is supplied through `.env`; database authorization is in `database.rules.json` (auth-required + shape checks), with deploy notes in `database.rules.NOTES.md`. **The rules are not deployed yet** — the live database is still test mode. Deploy order: enable Anonymous auth, deploy rules, set `DB_AUTH` on receivers and flash 1.4. The dashboard signs in anonymously (`dashboard/src/firebase.js`); receivers use the optional `DB_AUTH` token in `secrets.h`, which bypasses rules (admin credential) — per-device custom tokens are the follow-up.
+- `arduino-cli` was not available in the inspected environment. The firmware source has not been compiled as part of this handover (nor in the 30 Nov 2026 fix pass).
 
 ## 5. Firebase Realtime Database schema
 
@@ -95,11 +95,14 @@ To calibrate reliably, keep the receiver fixed, place only the selected tag at t
 
 ### Smoothing and zone stability
 
-`src/hooks/useTracker.js` keeps a short RSSI history per receiver/tag and uses a median to reduce spikes before converting RSSI into distance. The current defaults in `src/config.js` are:
+`src/hooks/useTracker.js` keeps a short RSSI history per receiver/tag. Since the 30 Nov 2026 fix pass the pipeline is: raw RSSI → per-pair 1-D Kalman filter (`src/lib/filter.js`, >2σ outlier rejection) → median over the last N filtered values → distance → weighted least-squares position → constant-velocity Kalman tracker on (x, y) (2 m/s max-speed model) → the existing glide + stillness deadband. Raw readings are kept (`rawRssiByPair`, per-read `rawRssi`, history `rawRssi`) for offline tuning — the filter never discards raw data. Each position fix carries a `residual` (weighted RMS distance residual, m), a `confidence` 0–1 and a `quality` label; fixes with a residual above `posRejectM` (default 1.5 m) are dropped and the last good dot is held, flagged in LiveView tag details. The current defaults in `src/config.js` are:
 
 | Setting | Default | Effect |
 |---|---:|---|
-| `smoothN` | 3 readings (≈4 s) | Trimmed mean (drops the top and bottom quarter) per receiver/tag. More smoothing is steadier but slower to react. |
+| `smoothN` | 3 readings (≈4 s) | Median over the last N Kalman-filtered RSSI values per receiver/tag. More smoothing is steadier but slower to react. |
+| `kalmanQ` / `kalmanR` | 0.5 / 9 | RSSI Kalman process / measurement noise (dB²). Higher Q follows real moves faster; higher R trusts each reading less. |
+| `posRejectM` | 1.5 m | Drop position fixes whose distance residual exceeds this; hold the last good dot instead. |
+| `maxSpeedMs` | 2 m/s | Position tracker max speed — fixes implying faster movement are treated as noise. |
 | `lostSec` | 6 s | Time without a fresh reading before a tag is marked lost. |
 | `rxOfflineSec` | 15 s | Time without receiver activity before it is marked offline. |
 | `maxRange` | 4 m | Display limit for calibrated distance. Raise it for rooms bigger than 4 m; the Calibration tab then offers a capture point at every whole metre up to it, and saved-point models extend past the last point along the best-fit curve. |
@@ -117,7 +120,7 @@ Stored values under `/settings/app` override those defaults. If an earlier setti
 
 The README’s older rules section still says a tag becomes lost after three seconds. The current source default is six seconds; an explicit saved `/settings/app/lostSec` value overrides it.
 
-The nearest zone is selected by **shortest calibrated distance**, not strongest RSSI, because receiver calibrations are independent. If another receiver becomes clearly closer, the dashboard waits for three distinct reading scans before switching the displayed zone. During that settling period it marks the zone uncertain and shows candidate receivers. When estimates are within the tie margin, the zone remains uncertain rather than claiming a confident winner.
+The nearest zone is selected by **shortest calibrated distance**, not strongest RSSI, because receiver calibrations are independent. If another receiver becomes clearly closer, the dashboard waits for three distinct reading scans before switching the displayed zone (rule in `src/lib/zone.js`, tested in `zone.test.mjs`, including a self-check that resets a challenger pending over 30 s without a new scan). During that settling period it marks the zone uncertain and shows candidate receivers. When estimates are within the tie margin, the zone remains uncertain rather than claiming a confident winner.
 
 ### 2D positioning and map meaning
 
@@ -174,9 +177,9 @@ Tag history and activity are derived in browser memory while the dashboard is op
 
 ## 9. Validation and suggested next steps
 
-- `npm run build` passed after the recent dashboard stability changes.
-- No automated test suite is defined in `dashboard/package.json`.
-- Receiver firmware was inspected, but could not be compiled in this environment because `arduino-cli` was not available.
+- `npm run build` passed after the recent dashboard stability changes (re-verified in the 30 Nov 2026 fix pass, 59 modules, 3.74 s).
+- Automated tests: `npm test` runs five node test files (`distance`, `position`, `room`, `filter`, `zone`) — all pass. No CI is configured yet.
+- Receiver firmware was inspected, but could not be compiled in this environment because `arduino-cli` was not available. Firmware 1.4 (TLS bundle + DB_AUTH) and the tag +9 dBm change are **not compiled and not flashed**.
 - Before field use, verify Firebase security rules and replace insecure TLS with certificate validation. Wi-Fi name, password and database URL live in `receiver/secrets.h` (git-ignored; copy `receiver/secrets.example.h`).
 - Field-check zone settling, lost timeout, distance errors, room bounds, and all relevant tag/receiver calibration pairs with fixed receiver positions. Record the conditions for repeatable calibration.
 

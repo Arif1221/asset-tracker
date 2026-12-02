@@ -10,6 +10,10 @@ export const DEFAULTS = {
   captureSec: 5,     // calibration capture: collect readings for N s
   posStillM: 0.5,    // map: the dot holds still until the tag seems to move more than this (m)
   posSmooth: 0.5,    // map: 0 = dot jumps to every new fix, 0.9 = very steady but slow to follow
+  posRejectM: 1.5,   // map: drop a position fix whose distance residual is worse than this (m) — keep the last good dot instead of jumping
+  maxSpeedMs: 2,     // tracker: fixes implying faster than this (m/s) are treated as noise — assets walk, they don't teleport
+  kalmanQ: 0.5,      // RSSI Kalman: process noise (dB^2 per reading); higher = follows real moves faster, noisier
+  kalmanR: 9,        // RSSI Kalman: measurement noise (dB^2); 9 = 3 dB std, typical BLE multipath
   posPadM: 0.5,     // map: added to the position fit error to draw the uncertainty circle (m)
   posMinM: 0.6,      // map: smallest uncertainty circle (m)
   posMaxM: 2.5,      // map: largest uncertainty circle (m)
@@ -31,6 +35,10 @@ export const SETTINGS_META = [
   { group: "Zone choice", key: "tiePct", name: "Tie margin (percent of distance)", unit: "%", step: 5, min: 0 },
   { group: "Map and position", key: "posStillM", name: "Hold still within", unit: "m", step: 0.05, min: 0 },
   { group: "Map and position", key: "posSmooth", name: "Position smoothing (0–0.95)", unit: "", step: 0.05, min: 0 },
+  { group: "Map and position", key: "posRejectM", name: "Drop fixes with residual above", unit: "m", step: 0.25, min: 0.5 },
+  { group: "Map and position", key: "maxSpeedMs", name: "Tracker max speed", unit: "m/s", step: 0.5, min: 0.5 },
+  { group: "Tracking", key: "kalmanQ", name: "RSSI Kalman process noise", unit: "", step: 0.1, min: 0.05 },
+  { group: "Tracking", key: "kalmanR", name: "RSSI Kalman measurement noise", unit: "", step: 1, min: 1 },
   { group: "Map and position", key: "posPadM", name: "Uncertainty added to fit error", unit: "m", step: 0.1, min: 0 },
   { group: "Map and position", key: "posMinM", name: "Smallest uncertainty circle", unit: "m", step: 0.1, min: 0.1 },
   { group: "Map and position", key: "posMaxM", name: "Largest uncertainty circle", unit: "m", step: 0.5, min: 0.5 },
