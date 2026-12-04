@@ -1,6 +1,6 @@
 // Self-check for room geometry: node src/lib/room.test.mjs
 import assert from "node:assert/strict";
-import { wallSpan, doorSwing, clampBox, gridStep, roomGeometry, wallLoss, dragFeature, roomOutline, shape, inPolygon, featureSpan, dragOutline, removeCorner, snap } from "./room.js";
+import { wallSpan, doorSwing, clampBox, gridStep, roomGeometry, wallLoss, dragFeature, roomOutline, shape, inPolygon, featureSpan, dragOutline, removeCorner, snap, wallSegments } from "./room.js";
 
 const W = 5, H = 4;
 // clamped to the wall: a 2 m door at 4.5 m on a 5 m wall slides back to 3 m
@@ -46,4 +46,17 @@ assert.equal(removeCorner(bent, 1).length, 4);
 assert.equal(removeCorner(box, 0).length, 3);
 assert.equal(removeCorner(removeCorner(box, 0), 0).length, 3); // never fewer than 3 corners
 assert.deepEqual(snap([1.1, 2.9], [[1, 3]]), [1, 3]);
+// a gate in an inner wall: it snaps onto that wall, opens toward the side it was dropped on,
+// and a path through the gate loses nothing while a path through the rest of the wall still does
+{
+  const fsG = { w: { type: "wall", x1: 2, y1: 0, x2: 2, y2: 4, material: "concrete" }, g: { type: "opening", x: 2.2, y: 2, len: 1 } };
+  const box = roomOutline(null, W, H);
+  const sp = featureSpan(fsG.g, box, W, H, wallSegments(fsG, box, W, H));
+  assert.deepEqual([sp.P, sp.u, sp.n], [[2, 1.5], [0, 1], [1, 0]]);
+  const geo = roomGeometry(fsG, W, H, box);
+  assert.equal(wallLoss([1, 2], [3, 2], geo.walls), 0); // through the gate
+  assert.equal(wallLoss([1, 0.5], [3, 0.5], geo.walls), 12); // through the concrete
+  // a door in the same spot costs wood instead
+  assert.equal(wallLoss([1, 2], [3, 2], roomGeometry({ ...fsG, g: { ...fsG.g, type: "door" } }, W, H, box).walls), 4);
+}
 console.log("room geometry: ok");

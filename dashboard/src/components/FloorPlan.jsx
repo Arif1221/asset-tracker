@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { bearing, posRadius, whyNoPosition } from "../lib/position";
-import { clampBox, clampWall, doorSwing, dragFeature, dragOutline, featureSpan, gridStep, outlineToDb, removeCorner, signedArea } from "../lib/room";
+import { clampBox, clampWall, doorSwing, dragFeature, dragOutline, featureSpan, gridStep, outlineToDb, removeCorner, signedArea, wallSegments } from "../lib/room";
 import { write, writeMany } from "../lib/db";
 import { RoomEditor } from "./RoomEditor";
 
@@ -206,7 +206,7 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
       const d = { ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, -0.1], ArrowDown: [0, 0.1] }[e.key];
       if (!d) return;
       e.preventDefault();
-      const w = WALL_NAME[f.type] && featureSpan(f, outline, W, H), c = w ? [w.P[0] + w.u[0] * w.len / 2 + d[0], w.P[1] + w.u[1] * w.len / 2 + d[1]] : [0, 0];
+      const w = WALL_NAME[f.type] && featureSpan(f, outline, W, H, wallSegments(t.room.features, outline, W, H)), c = w ? [w.P[0] + w.u[0] * w.len / 2 + d[0], w.P[1] + w.u[1] * w.len / 2 + d[1]] : [0, 0];
       save(dragFeature(t.room.features, id, "move", c, d, W, H, { outline }));
     },
   } : {};
@@ -219,6 +219,7 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
   );
   const metres = (a, b) => `${Math.hypot(b[0] - a[0], b[1] - a[1]).toFixed(1)} m`;
   const nudge = (rx, dx, dy) => onPlace(rx.id, r1(Math.min(W, Math.max(0, rx.x + dx))), r1(Math.min(H, Math.max(0, rx.y + dy))));
+  const segs = wallSegments(feats, outline, W, H); // walls a door / gate / window can sit in
   const outlinePts = outline.map(([x, y]) => `${X(x)},${Y(y)}`).join(" ");
   const ticks = Array.from({ length: Math.floor(W / step) + 1 }, (_, i) => i * step);
   const ticksY = Array.from({ length: Math.floor(H / step) + 1 }, (_, i) => i * step);
@@ -249,7 +250,8 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
             fill={ZONE_COLORS[i % ZONE_COLORS.length]} stroke={ZONE_COLORS[i % ZONE_COLORS.length]} />
         ))}
 
-        {Object.entries(feats).map(([id, f]) => {
+        {/* doors / gates / windows last, so they cut through the walls they sit in */}
+        {Object.entries(feats).sort(([, a], [, b]) => !!WALL_NAME[a.type] - !!WALL_NAME[b.type]).map(([id, f]) => {
           if (f.type === "wall") {
             const w = clampWall(f, W, H), [ax, ay] = P([w.x1, w.y1]), [bx, by] = P([w.x2, w.y2]);
             return (
@@ -275,7 +277,7 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
             );
           }
           if (!WALL_NAME[f.type]) return null;
-          const w = featureSpan(f, outline, W, H);
+          const w = featureSpan(f, outline, W, H, segs);
           const a = P(w.P), b = P([w.P[0] + w.u[0] * w.len, w.P[1] + w.u[1] * w.len]);
           const mid = [(a[0] + b[0]) / 2 + w.n[0] * 14, (a[1] + b[1]) / 2 + w.n[1] * 14];
           const vertical = Math.abs(w.u[1]) > Math.abs(w.u[0]);

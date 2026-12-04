@@ -53,7 +53,7 @@ export function RoomEditor({ t }) {
       <p className="hint">
         <b>Shape the room:</b> drag a black <b>corner</b> to move it, drag a <b>+</b> on any wall to bend it there (an L, V, U, anything), double-click a corner to remove it.
         Inner walls work the same way: drag their ends, drag their <b>+</b> to bend. Ends snap straight and join when dropped on each other; lengths show on every wall.
-        Drag furniture, doors, windows and gates to move them (doors stick to the nearest outer wall); the small dot on furniture resizes it.
+        Drag furniture, doors, windows and gates to move them (they stick to the nearest wall, inner walls too, and open toward the side you drop them on); the small dot on furniture resizes it.
         Keyboard: focus an item or corner, arrow keys move it 0.1 m, Delete removes it.
         Walls weaken the signal by their material and positions allow for it; furniture is drawn only.
       </p>

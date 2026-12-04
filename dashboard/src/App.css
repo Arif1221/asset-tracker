@@ -412,7 +412,7 @@ input[type="range"] { accent-color: var(--ink); }
 .mb > .btn, .mb > .confirm { align-self: flex-start; }
 
 /* ---------- room features + map filter ---------- */
-.fp-gap { stroke: var(--paper); stroke-width: 5; }
+.fp-gap { stroke: var(--paper); stroke-width: 8; } /* wide enough to cut the thickest inner wall */
 .fp-glass { stroke: var(--ink); stroke-width: 1; }
 .fp-leaf { stroke: var(--ink); stroke-width: 2; }
 .fp-swing { fill: none; stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 3 3; }

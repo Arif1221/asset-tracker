@@ -103,34 +103,61 @@ export const nearestOnPolygon = (x, y, poly) => poly.reduce((best, a, i) => {
   return !best || d < best.d ? { ...q, d, i } : best;
 }, null);
 
-// Where a door / gate / window lies: start P, unit u along the wall, unit n into the room
-export function featureSpan(f, outline, W, H) {
+// Every wall a door / gate / window can sit in: the outer walls, then the inner walls
+export const wallSegments = (features, outline, W, H) => [
+  ...outline.map((a, i) => ({ a, b: outline[(i + 1) % outline.length], outer: true })),
+  ...Object.values(features || {}).filter((f) => f?.type === "wall").map((f) => {
+    const w = clampWall(f, W, H);
+    return { a: [w.x1, w.y1], b: [w.x2, w.y2], loss: lossOf(f) };
+  }),
+];
+
+// Where a door / gate / window lies: start P, unit u along the wall, unit n to the side it opens into
+// (into the room on an outer wall; on an inner wall, the side it was dropped on). seg = index in segs.
+export function featureSpan(f, outline, W, H, segs = wallSegments({}, outline, W, H)) {
   let x = f.x, y = f.y;
   if (!Number.isFinite(x) || !Number.isFinite(y)) {
-    // older items: { wall: "top", at } on the W x H box -> its middle, then onto the nearest outer wall
+    // older items: { wall: "top", at } on the W x H box -> its middle, then onto the nearest wall
     const w = wallSpan(f, W, H);
     [x, y] = [w.P[0] + (w.u[0] * w.len) / 2, w.P[1] + (w.u[1] * w.len) / 2];
   }
-  const q = nearestOnPolygon(x, y, outline);
-  const a = outline[q.i], b = outline[(q.i + 1) % outline.length];
+  const near = segs.map((g) => nearestOnSegment([x, y], g.a, g.b));
+  const seg = near.reduce((bi, q, i) => (Math.hypot(q.x - x, q.y - y) < Math.hypot(near[bi].x - x, near[bi].y - y) ? i : bi), 0);
+  const { a, b, outer } = segs[seg];
   const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-6;
   const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
   const len = clamp(f.len, 0.1, L);
-  const at = clamp(q.t * L - len / 2, 0, L - len);
-  const s = signedArea(outline) > 0 ? 1 : -1;
-  return { P: [a[0] + u[0] * at, a[1] + u[1] * at], u, n: [0 - u[1] * s, u[0] * s + 0], len, at }; // "0 -" and "+ 0" turn -0 into 0
+  const at = clamp(near[seg].t * L - len / 2, 0, L - len);
+  const s = outer ? (signedArea(outline) > 0 ? 1 : -1) : u[0] * (y - a[1]) - u[1] * (x - a[0]) >= 0 ? 1 : -1;
+  return { P: [a[0] + u[0] * at, a[1] + u[1] * at], u, n: [0 - u[1] * s, u[0] * s + 0], len, at, seg }; // "0 -" and "+ 0" turn -0 into 0
 }
 
-// Walls the signal passes through: inner walls plus the outer walls (which matter in L / U rooms)
+// What the signal loses through a doorway instead of the wall: a gate is open, a door is wood, a window glass
+const GAP_LOSS = { opening: 0, door: MATERIALS.wood.loss, window: MATERIALS.glass.loss };
+
+// Walls the signal passes through: inner walls plus the outer walls (which matter in L / U rooms),
+// each cut where a door / gate / window sits so that stretch loses only what the doorway does
 export function roomGeometry(features = {}, W, H, outline = roomOutline(null, W, H), outerMaterial = "brick") {
-  const walls = [];
-  for (const f of Object.values(features || {})) {
-    if (f?.type !== "wall") continue;
-    const w = clampWall(f, W, H);
-    walls.push({ a: [w.x1, w.y1], b: [w.x2, w.y2], loss: lossOf(f) });
-  }
   const outer = lossOf({ material: outerMaterial });
-  outline.forEach((a, i) => walls.push({ a, b: outline[(i + 1) % outline.length], loss: outer }));
+  const segs = wallSegments(features, outline, W, H).map((g) => ({ ...g, loss: g.outer ? outer : g.loss }));
+  const gaps = segs.map(() => []);
+  for (const f of Object.values(features || {})) {
+    if (!(f?.type in GAP_LOSS)) continue;
+    const sp = featureSpan(f, outline, W, H, segs);
+    gaps[sp.seg].push([sp.at, sp.at + sp.len, GAP_LOSS[f.type]]);
+  }
+  const walls = [];
+  segs.forEach((g, i) => {
+    const L = Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]);
+    const pt = (t) => [g.a[0] + ((g.b[0] - g.a[0]) * t) / (L || 1), g.a[1] + ((g.b[1] - g.a[1]) * t) / (L || 1)];
+    let from = 0;
+    for (const [s0, s1, loss] of gaps[i].sort((p, q) => p[0] - q[0])) {
+      if (s0 > from) walls.push({ a: pt(from), b: pt(s0), loss: g.loss });
+      if (loss > 0) walls.push({ a: pt(Math.max(s0, from)), b: pt(s1), loss });
+      from = Math.max(from, s1);
+    }
+    if (from < L) walls.push({ a: pt(from), b: g.b, loss: g.loss });
+  });
   return { walls, outline };
 }
 
