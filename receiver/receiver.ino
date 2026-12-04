@@ -52,7 +52,10 @@ class CB : public BLEAdvertisedDeviceCallbacks {
   void onResult(BLEAdvertisedDevice d) {
     if (!d.haveName()) return;  // most phones and watches send no name: skip them before copying anything
     String name = d.getName().c_str();
-    if (!name.startsWith("TAG_") || name.length() >= sizeof(tags[0].name)) return;
+    // Exactly TAG_ + 6 hex digits, as tag.ino makes it. The name goes straight into the
+    // upload's JSON as a Firebase key: a stray "TAG_a.b" or a quote would fail every upload.
+    if (name.length() != 10 || !name.startsWith("TAG_")) return;
+    for (int c = 4; c < 10; c++) if (!isxdigit((unsigned char)name[c])) return;
     int rssi = d.getRSSI();
     portENTER_CRITICAL(&lock);
     int i = 0;
