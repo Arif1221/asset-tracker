@@ -43,3 +43,9 @@ export function nextZoneState(prev, bestRx, prevRead, bestD, tie, signature, now
     settling,
   };
 }
+
+// Zone candidates from a solved position: every placed receiver, at its straight-line distance
+// from the dot. The nearest wins, the same rule that shades the zones on the map, so the zone
+// named always matches the zone the dot is drawn in (and walls are already allowed for in the dot).
+export const dotReads = (pos, rxPos) =>
+  Object.entries(rxPos).map(([rx, p]) => ({ rx, d: Math.hypot(pos.x - p.x, pos.y - p.y), dist: { far: false } }));

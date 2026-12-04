@@ -1,6 +1,6 @@
 // Self-check for the zone 3-scan rule: node src/lib/zone.test.mjs
 import assert from "node:assert/strict";
-import { nextZoneState, STALE_MS } from "./zone.js";
+import { nextZoneState, STALE_MS, dotReads } from "./zone.js";
 
 const tie = (d) => Math.max(0.5, d * 0.25);
 const read = (d) => ({ d });
@@ -32,4 +32,11 @@ s = nextZoneState(
   "B", read(3), 1, tie, "sig10", 1000 + STALE_MS + 1000,
 );
 assert.deepEqual([s.zone, s.count, s.settling], ["A", 1, true]);
+// zone from the dot: the nearest placed receiver to the solved position wins
+{
+  const reads = dotReads({ x: 3, y: 1 }, { A: { x: 0, y: 0 }, B: { x: 4, y: 0 } });
+  const best = reads.reduce((a, b) => (a.d <= b.d ? a : b));
+  assert.equal(best.rx, "B");
+  assert.ok(Math.abs(best.d - Math.SQRT2) < 1e-9);
+}
 console.log("zone switching: ok");

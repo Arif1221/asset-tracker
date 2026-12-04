@@ -4,7 +4,7 @@ import { DEFAULTS } from "../config";
 import { approx, makeModel, signalOf, trimmedMean } from "../lib/distance";
 import { RssiKalman, medianFilter, PositionTracker } from "../lib/filter";
 import { solvePosition } from "../lib/position";
-import { nextZoneState } from "../lib/zone";
+import { dotReads, nextZoneState } from "../lib/zone";
 import { roomGeometry, roomOutline } from "../lib/room";
 
 /*
@@ -185,12 +185,23 @@ export function useTracker() {
           return { rx, rssi, rawRssi: signalOf(r, measureOf(rx, tag.id)), n: model.slope, ts: r.ts || 0, fresh: serverNow - (r.ts || 0) < lostMs, d: model.toM(rssi), dist: approx(rssi, model, cfg) };
         })
         .sort((a, b) => b.rssi - a.rssi);
+      const fix = tag.fresh ? solvePosition(tag.reads, rxPos, cfg.maxRange, { w: W, h: H, ...geo }, cfg.nearM, posRef.current[tag.id]?.pos) : null;
+      tag.pos = smoothPos(tag.id, fix, tag.reads.filter((r) => r.fresh).map((r) => `${r.rx}:${r.ts}`).join("|"));
+      // Fix quality: residual/confidence from the solver, and whether this
+      // scan's fix was dropped for a bad residual (dot held at last good spot).
+      tag.posResidual = fix?.residual ?? null;
+      tag.posConfidence = fix?.confidence ?? null;
+      tag.posQuality = fix?.quality ?? null;
+      tag.posLowConfidence = posRef.current[tag.id]?.rejected === true;
       const recentReads = tag.reads.filter((r) => r.fresh);
-      const best = recentReads.reduce((a, b) => (a && a.d <= b.d ? a : b), null);
+      // With a dot on the map the zone is the one the dot sits in; without one, the receiver
+      // with the shortest calibrated distance (which knows nothing about walls)
+      const zoneReads = tag.fresh && tag.pos ? dotReads(tag.pos, rxPos) : recentReads;
+      const best = zoneReads.reduce((a, b) => (a && a.d <= b.d ? a : b), null);
       if (best) {
         const previous = zoneStateRef.current[tag.id];
         const signature = recentReads.map((r) => `${r.rx}:${r.ts}`).sort().join("|");
-        const previousRead = previous && recentReads.find((r) => r.rx === previous.zone);
+        const previousRead = previous && zoneReads.find((r) => r.rx === previous.zone);
         // 3-scan rule lives in lib/zone.js (tested there), including its
         // stale-challenger self-check — see zone.js for the rules.
         const state = nextZoneState(previous ?? null, best.rx, previousRead ?? null, best.d, tie, signature, serverNow);
@@ -202,10 +213,10 @@ export function useTracker() {
         // distance/RSSI must describe the zone shown, not the challenger
         const held = recentReads.find((r) => r.rx === assigned);
         if (held) Object.assign(tag, { rssi: held.rssi, pkts: live[assigned][tag.id].pkts, ts: held.ts, dRaw: held.d, dist: held.dist });
-        const competingFar = recentReads.some((r) => r.rx !== best.rx && r.dist.far && r.dist.limit <= best.d);
-        const similarEstimate = recentReads.some((r) => r.rx !== best.rx && !r.dist.far && Number.isFinite(r.d) && Math.abs(r.d - best.d) <= tie(best.d));
+        const competingFar = zoneReads.some((r) => r.rx !== best.rx && r.dist.far && r.dist.limit <= best.d);
+        const similarEstimate = zoneReads.some((r) => r.rx !== best.rx && !r.dist.far && Number.isFinite(r.d) && Math.abs(r.d - best.d) <= tie(best.d));
         tag.zoneUncertain = competingFar || similarEstimate || !Number.isFinite(best.d) || settling;
-        const candidates = recentReads.filter((r) => r.rx === best.rx || r.dist.far && r.dist.limit <= best.d || !r.dist.far && Math.abs(r.d - best.d) <= tie(best.d)).map((r) => r.rx);
+        const candidates = zoneReads.filter((r) => r.rx === best.rx || r.dist.far && r.dist.limit <= best.d || !r.dist.far && Math.abs(r.d - best.d) <= tie(best.d)).map((r) => r.rx);
         tag.zoneCandidates = tag.zoneUncertain
           ? [...new Set([...candidates, ...(settling ? [assigned, best.rx] : [])])]
           : [best.rx];
@@ -213,14 +224,6 @@ export function useTracker() {
         tag.zoneUncertain = false;
         tag.zoneCandidates = [];
       }
-      const fix = tag.fresh ? solvePosition(tag.reads, rxPos, cfg.maxRange, { w: W, h: H, ...geo }, cfg.nearM, posRef.current[tag.id]?.pos) : null;
-      tag.pos = smoothPos(tag.id, fix, tag.reads.filter((r) => r.fresh).map((r) => `${r.rx}:${r.ts}`).join("|"));
-      // Fix quality: residual/confidence from the solver, and whether this
-      // scan's fix was dropped for a bad residual (dot held at last good spot).
-      tag.posResidual = fix?.residual ?? null;
-      tag.posConfidence = fix?.confidence ?? null;
-      tag.posQuality = fix?.quality ?? null;
-      tag.posLowConfidence = posRef.current[tag.id]?.rejected === true;
     }
     return Object.values(out).sort((a, b) =>
       a.fresh === b.fresh ? label(a.id).localeCompare(label(b.id)) : a.fresh ? -1 : 1
