@@ -8,18 +8,30 @@
   number >= 3 works (a 4th receiver only improves the fit).
 */
 import { confidenceFromErr } from "./filter.js";
+import { inHole, wallLoss } from "./room.js";
+import { DEFAULT_CAL } from "../config.js";
 
 const SWITCH = 0.7; // leave the answer near the last position only for one that fits at least 30% better
 
+// room: { w, h, walls?, holes? } (walls/holes from roomGeometry). A wall between a receiver and
+// the tag weakens the signal by its loss, so the tag reads 10^(loss / 10n) times farther than it is;
+// the fit compares the measured distance with that "apparent" distance, not the straight-line one.
 export function solvePosition(reads, rxPos, maxD, room, nearM = 0.3, prev = null) {
+  const walls = room?.walls || [];
   const pts = reads
     .filter((r) => r.fresh && !r.dist?.far && Number.isFinite(r.d) && rxPos[r.rx])
-    .map((r) => ({ rx: r.rx, x: rxPos[r.rx].x, y: rxPos[r.rx].y, d: Math.min(r.d, maxD) }));
+    .map((r) => ({ rx: r.rx, x: rxPos[r.rx].x, y: rxPos[r.rx].y, d: Math.min(r.d, maxD), n: r.n }));
   // A receiver that hears the tag only weakly still says "the tag is at least `floor` m from me".
   // With two real distances that picks the right side of the line between them.
   const far = reads
     .filter((r) => r.fresh && r.dist?.far && r.dist.floor > 0 && rxPos[r.rx])
-    .map((r) => ({ rx: r.rx, x: rxPos[r.rx].x, y: rxPos[r.rx].y, floor: r.dist.floor }));
+    .map((r) => ({ rx: r.rx, x: rxPos[r.rx].x, y: rxPos[r.rx].y, floor: r.dist.floor, n: r.n }));
+  // How much farther than the straight line receiver p sees a tag at (x, y)
+  const stretch = (p, x, y) => {
+    if (!walls.length) return 1;
+    const loss = wallLoss([p.x, p.y], [x, y], walls);
+    return loss ? 10 ** (loss / (10 * (p.n > 0 ? p.n : DEFAULT_CAL.n))) : 1;
+  };
   if (pts.length < 2 || pts.length + far.length < 3) return null;
 
   const all = [...pts, ...far];
@@ -49,25 +61,28 @@ export function solvePosition(reads, rxPos, maxD, room, nearM = 0.3, prev = null
   }
   // RSSI noise pushes estimates slightly past walls; accept up to 0.5 m outside, then clamp
   const TOL = 0.5;
-  const outside = (x, y) => room && (x < -TOL || y < -TOL || x > room.w + TOL || y > room.h + TOL);
+  const outside = (x, y) => room && (x < -TOL || y < -TOL || x > room.w + TOL || y > room.h + TOL || inHole(x, y, room.holes));
+  const seen = (p, x, y) => Math.hypot(x - p.x, y - p.y) * stretch(p, x, y);
   const cost = (x, y) =>
-    pts.reduce((c, p) => c + wt(p) * (Math.hypot(x - p.x, y - p.y) - p.d) ** 2, 0) +
-    far.reduce((c, p) => c + Math.min(0, Math.hypot(x - p.x, y - p.y) - p.floor) ** 2 / p.floor ** 2, 0);
+    pts.reduce((c, p) => c + wt(p) * (seen(p, x, y) - p.d) ** 2, 0) +
+    far.reduce((c, p) => c + Math.min(0, seen(p, x, y) - p.floor) ** 2 / p.floor ** 2, 0);
   const descend = (x, y) => {
     for (let i = 0; i < 300; i++) {
       let gx = 0, gy = 0;
       for (const p of pts) {
         const dx = x - p.x, dy = y - p.y;
         const dist = Math.hypot(dx, dy) || 1e-6;
-        const e = (dist - p.d) * wt(p);
+        const f = stretch(p, x, y); // constant between wall crossings
+        const e = (f * dist - p.d) * wt(p) * f;
         gx += (e * dx) / dist;
         gy += (e * dy) / dist;
       }
       for (const p of far) {
         const dx = x - p.x, dy = y - p.y;
         const dist = Math.hypot(dx, dy) || 1e-6;
-        if (dist >= p.floor) continue; // one-sided: only push away while closer than the floor
-        const e = (dist - p.floor) / p.floor ** 2;
+        const f = stretch(p, x, y);
+        if (f * dist >= p.floor) continue; // one-sided: only push away while closer than the floor
+        const e = ((f * dist - p.floor) * f) / p.floor ** 2;
         gx += (e * dx) / dist;
         gy += (e * dy) / dist;
       }
@@ -89,7 +104,7 @@ export function solvePosition(reads, rxPos, maxD, room, nearM = 0.3, prev = null
   let { x, y, c } = here && here.c < 1e6 && best.c > here.c * SWITCH ? here : best;
   if (c >= 1e6) return null;
   if (room) { x = Math.min(room.w, Math.max(0, x)); y = Math.min(room.h, Math.max(0, y)); }
-  const err = Math.sqrt(pts.reduce((acc, p) => acc + wt(p) * (Math.hypot(x - p.x, y - p.y) - p.d) ** 2, 0) / ws);
+  const err = Math.sqrt(pts.reduce((acc, p) => acc + wt(p) * (seen(p, x, y) - p.d) ** 2, 0) / ws);
   return { x, y, err, residual: err, ...confidenceFromErr(err, pts.length), used: pts };
 }
 

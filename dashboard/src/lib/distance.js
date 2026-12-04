@@ -80,9 +80,9 @@ export function makeModel(raw) {
       // weaker than the farthest captured point: continue the best-fit curve instead of giving up
       return fit ? Math.max(last.d, Math.pow(10, (fit.tx - rssi) / (10 * fit.n))) : Infinity;
     };
-    return { kind: "table", toM, pts, bad, maxD: fit ? Infinity : last.d, tx, n };
+    return { kind: "table", toM, pts, bad, maxD: fit ? Infinity : last.d, tx, n, slope: fit ? fit.n : n }; // slope: path-loss exponent the points actually show
   }
-  return { kind: "formula", toM: (r) => Math.pow(10, (tx - r) / (10 * n)), pts, bad: [], maxD: Infinity, tx, n };
+  return { kind: "formula", toM: (r) => Math.pow(10, (tx - r) / (10 * n)), pts, bad: [], maxD: Infinity, tx, n, slope: n };
 }
 
 // Distance with an honest "likely" range

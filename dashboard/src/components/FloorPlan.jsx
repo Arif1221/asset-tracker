@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { bearing, posRadius, whyNoPosition } from "../lib/position";
-import { clampBox, doorSwing, gridStep, wallSpan } from "../lib/room";
+import { clampBox, clampWall, doorSwing, gridStep, wallSpan } from "../lib/room";
 import { RoomEditor } from "./RoomEditor";
 
 /* Floor-plan zone map.
@@ -177,6 +177,27 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
         ))}
 
         {Object.entries(t.room.features).map(([id, f]) => {
+          if (f.type === "cutout") {
+            // not part of the room: blank it out (past the outer wall line), then draw only its inner edges as wall
+            const b = clampBox(f, W, H), x2 = b.x + b.w, y2 = b.y + b.h, e = 3;
+            const edges = [[b.x, b.y, x2, b.y, b.y > 0], [x2, b.y, x2, y2, x2 < W], [x2, y2, b.x, y2, y2 < H], [b.x, y2, b.x, b.y, b.x > 0]];
+            return (
+              <g key={id} className="fp-cut">
+                <rect className="fp-cutout" x={X(b.x) - (b.x <= 0 ? e : 0)} y={Y(b.y) - (b.y <= 0 ? e : 0)}
+                  width={b.w * s + (b.x <= 0 ? e : 0) + (x2 >= W ? e : 0)} height={b.h * s + (b.y <= 0 ? e : 0) + (y2 >= H ? e : 0)} />
+                {edges.filter((g) => g[4]).map(([ax, ay, bx, by], k) => <line key={k} className="fp-outline" x1={X(ax)} y1={Y(ay)} x2={X(bx)} y2={Y(by)} />)}
+              </g>
+            );
+          }
+          if (f.type === "wall") {
+            const w = clampWall(f, W, H), [ax, ay] = P([w.x1, w.y1]), [bx, by] = P([w.x2, w.y2]);
+            return (
+              <g key={id} className={`fp-wall ${f.material || "brick"}`}>
+                <line x1={ax} y1={ay} x2={bx} y2={by} />
+                {f.label && <text x={(ax + bx) / 2} y={(ay + by) / 2 - 7} textAnchor="middle">{f.label}</text>}
+              </g>
+            );
+          }
           if (f.type === "block") {
             const b = clampBox(f, W, H);
             return (

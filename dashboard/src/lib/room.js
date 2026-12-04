@@ -39,3 +39,46 @@ export const clampBox = (f, W, H) => {
 
 // Grid step that keeps roughly 5-12 labelled lines across any room size
 export const gridStep = (W, H) => { const m = Math.max(W, H); return m > 60 ? 10 : m > 25 ? 5 : m > 12 ? 2 : 1; };
+
+/* Room shape and signal-blocking walls.
+     inner wall: { type: "wall", x1, y1, x2, y2, material, label? }  (chain several for a bent wall)
+     cut-out:    { type: "cutout", x, y, w, h, material }  area that is NOT room (L- or U-shaped rooms);
+                 its edges are walls too.
+   Loss per wall at 2.4 GHz, typical published figures: measure your own wall if it matters. */
+export const MATERIALS = {
+  drywall: { name: "Drywall / partition", loss: 3 },
+  wood: { name: "Wood / door", loss: 4 },
+  glass: { name: "Glass", loss: 3 },
+  brick: { name: "Brick", loss: 8 },
+  concrete: { name: "Concrete", loss: 12 },
+  metal: { name: "Metal", loss: 20 },
+};
+const lossOf = (f) => (Number.isFinite(f.loss) ? f.loss : (MATERIALS[f.material] ?? MATERIALS.brick).loss);
+
+export const clampWall = (f, W, H) => ({
+  x1: clamp(f.x1, 0, W), y1: clamp(f.y1, 0, H), x2: clamp(f.x2, 0, W), y2: clamp(f.y2, 0, H),
+});
+
+// Walls the signal passes through, and the areas that are not part of the room
+export function roomGeometry(features = {}, W, H) {
+  const walls = [], holes = [];
+  for (const f of Object.values(features || {})) {
+    if (f?.type === "wall") {
+      const w = clampWall(f, W, H);
+      walls.push({ a: [w.x1, w.y1], b: [w.x2, w.y2], loss: lossOf(f) });
+    } else if (f?.type === "cutout") {
+      const { x, y, w, h } = clampBox(f, W, H);
+      holes.push({ x, y, w, h });
+      const c = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+      for (let i = 0; i < 4; i++) walls.push({ a: c[i], b: c[(i + 1) % 4], loss: lossOf(f) });
+    }
+  }
+  return { walls, holes };
+}
+
+const side = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+// Strict crossing: touching an end or running along a wall doesn't count
+export const crosses = (p, q, a, b) => side(p, q, a) * side(p, q, b) < 0 && side(a, b, p) * side(a, b, q) < 0;
+// Total wall loss (dB) on the straight path p -> q
+export const wallLoss = (p, q, walls = []) => walls.reduce((s, w) => s + (crosses(p, q, w.a, w.b) ? w.loss : 0), 0);
+export const inHole = (x, y, holes = []) => holes.some((h) => x > h.x && x < h.x + h.w && y > h.y && y < h.y + h.h);

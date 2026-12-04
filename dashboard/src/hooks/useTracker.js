@@ -5,6 +5,7 @@ import { approx, makeModel, signalOf, trimmedMean } from "../lib/distance";
 import { RssiKalman, medianFilter, PositionTracker } from "../lib/filter";
 import { solvePosition } from "../lib/position";
 import { nextZoneState } from "../lib/zone";
+import { roomGeometry } from "../lib/room";
 
 /*
   All live state of the system, derived in one place:
@@ -104,6 +105,8 @@ export function useTracker() {
   // ---- receivers ----
   const W = Number(room.w) || 5;
   const H = Number(room.h) || 5;
+  // inner walls + cut-out areas: the solver allows for the signal they block
+  const geo = useMemo(() => roomGeometry(room.features, W, H), [room.features, W, H]);
   const receivers = useMemo(() => {
     const ids = [...new Set([...Object.keys(live), ...Object.keys(heartbeats), ...Object.keys(layout)])].sort();
     return ids.map((id, i) => {
@@ -178,7 +181,7 @@ export function useTracker() {
           const r = tagMap[tag.id];
           const rssi = smooth[`${rx}|${tag.id}`] ?? signalOf(r, measureOf(rx, tag.id));
           const model = modelOf(rx, tag.id);
-          return { rx, rssi, rawRssi: signalOf(r, measureOf(rx, tag.id)), ts: r.ts || 0, fresh: serverNow - (r.ts || 0) < lostMs, d: model.toM(rssi), dist: approx(rssi, model, cfg) };
+          return { rx, rssi, rawRssi: signalOf(r, measureOf(rx, tag.id)), n: model.slope, ts: r.ts || 0, fresh: serverNow - (r.ts || 0) < lostMs, d: model.toM(rssi), dist: approx(rssi, model, cfg) };
         })
         .sort((a, b) => b.rssi - a.rssi);
       const recentReads = tag.reads.filter((r) => r.fresh);
@@ -209,7 +212,7 @@ export function useTracker() {
         tag.zoneUncertain = false;
         tag.zoneCandidates = [];
       }
-      const fix = tag.fresh ? solvePosition(tag.reads, rxPos, cfg.maxRange, { w: W, h: H }, cfg.nearM, posRef.current[tag.id]?.pos) : null;
+      const fix = tag.fresh ? solvePosition(tag.reads, rxPos, cfg.maxRange, { w: W, h: H, ...geo }, cfg.nearM, posRef.current[tag.id]?.pos) : null;
       tag.pos = smoothPos(tag.id, fix, tag.reads.filter((r) => r.fresh).map((r) => `${r.rx}:${r.ts}`).join("|"));
       // Fix quality: residual/confidence from the solver, and whether this
       // scan's fix was dropped for a bad residual (dot held at last good spot).
@@ -221,7 +224,7 @@ export function useTracker() {
     return Object.values(out).sort((a, b) =>
       a.fresh === b.fresh ? label(a.id).localeCompare(label(b.id)) : a.fresh ? -1 : 1
     );
-  }, [live, smooth, serverNow, models, cfg, devices, receivers]);
+  }, [live, smooth, serverNow, models, cfg, devices, receivers, geo]);
 
   // ---- history (per tag) + first-seen ----
   const histRef = useRef({});

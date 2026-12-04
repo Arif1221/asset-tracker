@@ -1,6 +1,7 @@
 // Self-check for the position solver: node src/lib/position.test.mjs
 import assert from "node:assert/strict";
 import { solvePosition, whyNoPosition } from "./position.js";
+import { roomGeometry } from "./room.js";
 
 const rx = { A: { x: 0, y: 3 }, B: { x: 4, y: 3 }, C: { x: 2, y: 0 } };
 const near = (rx, d) => ({ rx, fresh: true, d, dist: {} });
@@ -57,3 +58,25 @@ assert.equal(
 const tag1far = { ...tag2far, reads: [tag2far.reads[0], tag2far.reads[2], { rx: "B", fresh: true, d: Infinity, dist: { far: true, floor: 4 } }] };
 assert.ok(whyNoPosition(tag1far, receivers, (id) => id, { W: 4, H: 6 }).startsWith("Only 1 of 3 receivers give a distance"));
 console.log("position residual + whyNoPosition: ok");
+
+// Walls: a brick wall at x = 3 makes the two left receivers read the tag farther than it is.
+// The solver must allow for that loss and land on the true spot; ignoring the wall lands well off.
+{
+  const rx4 = { A: { x: 0, y: 0 }, B: { x: 0, y: 6 }, C: { x: 6, y: 0 }, D: { x: 6, y: 6 } };
+  const geo = roomGeometry({ w1: { type: "wall", x1: 3, y1: 0, x2: 3, y2: 6, material: "brick" } }, 6, 6);
+  const truth = { x: 4.5, y: 2.5 }, n = 3, f = 10 ** (8 / (10 * n));
+  const reads = Object.entries(rx4).map(([id, r]) => ({
+    rx: id, fresh: true, n, dist: {}, d: Math.hypot(truth.x - r.x, truth.y - r.y) * (r.x < 3 ? f : 1),
+  }));
+  const off = (fix) => Math.hypot(fix.x - truth.x, fix.y - truth.y);
+  const withWalls = solvePosition(reads, rx4, 20, { w: 6, h: 6, ...geo });
+  const noWalls = solvePosition(reads, rx4, 20, { w: 6, h: 6 });
+  assert.ok(off(withWalls) < 0.15, `wall-aware fix off by ${off(withWalls)}`);
+  // ignoring the wall, the best fit is pushed outside the room (no fix) or well off
+  assert.ok(!noWalls || off(noWalls) > 0.5, "expected the wall to matter");
+  // a cut-out corner is not room: no fix may land inside it
+  const cut = roomGeometry({ c: { type: "cutout", x: 3, y: 0, w: 3, h: 3 } }, 6, 6);
+  const fixCut = solvePosition(reads, rx4, 20, { w: 6, h: 6, ...cut });
+  assert.ok(!fixCut || !(fixCut.x > 3 && fixCut.y < 3), `fix inside cut-out: ${JSON.stringify(fixCut)}`);
+}
+console.log("position with walls: ok");
