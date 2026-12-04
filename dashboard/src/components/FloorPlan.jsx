@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { bearing, posRadius, whyNoPosition } from "../lib/position";
-import { clampBox, clampWall, doorSwing, gridStep, wallSpan } from "../lib/room";
+import { clampBox, clampWall, doorSwing, dragFeature, gridStep, wallSpan } from "../lib/room";
+import { write, writeMany } from "../lib/db";
 import { RoomEditor } from "./RoomEditor";
 
 /* Floor-plan zone map.
@@ -12,6 +13,7 @@ import { RoomEditor } from "./RoomEditor";
    - Optional heat layer: time spent per 0.25 m cell, kept in this browser only. */
 
 const ZONE_COLORS = ["#4F555D", "#111316"]; // greys only: amber is reserved for "ambiguous"
+const WALL_NAME = { door: "Door", opening: "Gate", window: "Window" };
 const BASE = 440; // viewBox units across the longer room side
 
 // keep the half-plane a*x + b*y <= c
@@ -56,6 +58,7 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
   const [edit, setEdit] = useState(false);
   const [drag, setDrag] = useState(null); // {id, x, y} while a receiver is being moved
   const [editRoom, setEditRoom] = useState(false);
+  const [fdrag, setFdrag] = useState(null); // {id, mode, start, base, patches} while a room feature is dragged
   const [show, setShow] = useState("all"); // which tags the map draws: all | selected | pick
   const [picked, setPicked] = useState([]);
   const wrapRef = useRef(null);
@@ -148,6 +151,43 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
     return { x: Math.min(W, Math.max(0, (p.x - pad) / s)), y: Math.min(H, Math.max(0, (p.y - pad) / s)) };
   };
   const r1 = (v) => Math.round(v * 10) / 10;
+  // ---- room editing by drag: preview while dragging, save once on release ----
+  const feats = Object.fromEntries(Object.entries(t.room.features).map(([id, f]) => [id, { ...f, ...fdrag?.patches[id] }]));
+  const save = (patches) => {
+    const u = {};
+    for (const [id, f] of Object.entries(patches)) for (const [k, v] of Object.entries(f)) u[`settings/room/features/${id}/${k}`] = v;
+    if (Object.keys(u).length) writeMany(u);
+  };
+  const grab = (id, mode) => editRoom ? {
+    onPointerDown: (e) => {
+      const p = toRoom(e);
+      if (!p) return;
+      e.stopPropagation();
+      svgRef.current.setPointerCapture(e.pointerId);
+      setFdrag({ id, mode, start: p, base: t.room.features, patches: {} });
+    },
+  } : {};
+  const onDragMove = (e) => {
+    if (!fdrag) return;
+    const p = toRoom(e);
+    if (p) setFdrag({ ...fdrag, patches: dragFeature(fdrag.base, fdrag.id, fdrag.mode, [p.x, p.y], [p.x - fdrag.start.x, p.y - fdrag.start.y], W, H) });
+  };
+  const onDragEnd = () => { if (fdrag) { save(fdrag.patches); setFdrag(null); } };
+  // keyboard: arrows move the focused feature 0.1 m, Delete removes it
+  const featKeys = (id, f, name) => editRoom ? {
+    tabIndex: 0, role: "button", "aria-label": `${name}. Arrow keys move it 0.1 m, Delete removes it.`,
+    onKeyDown: (e) => {
+      if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); write(`settings/room/features/${id}`, null); return; }
+      const d = { ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, -0.1], ArrowDown: [0, 0.1] }[e.key];
+      if (!d) return;
+      e.preventDefault();
+      const w = f.wall && wallSpan(f, W, H), c = w ? [w.P[0] + w.u[0] * w.len / 2 + d[0], w.P[1] + w.u[1] * w.len / 2 + d[1]] : [0, 0];
+      save(dragFeature(t.room.features, id, "move", c, d, W, H));
+    },
+  } : {};
+  const handle = (x, y, id, mode, label) => editRoom && (
+    <circle className="fp-handle" cx={X(x)} cy={Y(y)} r="6" aria-label={label} {...grab(id, mode)} />
+  );
   const nudge = (rx, dx, dy) => onPlace(rx.id, r1(Math.min(W, Math.max(0, rx.x + dx))), r1(Math.min(H, Math.max(0, rx.y + dy))));
   const ticks = Array.from({ length: Math.floor(W / step) + 1 }, (_, i) => i * step);
   const ticksY = Array.from({ length: Math.floor(H / step) + 1 }, (_, i) => i * step);
@@ -163,7 +203,7 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
           </p>}
         </div>
       )}
-      <svg ref={svgRef} viewBox={`0 0 ${vw} ${vh}`} className="fp-svg" role="img" aria-label={`Floor plan ${W} by ${H} metres with ${rxs.length} receivers and ${items.length} located tags`}>
+      <svg ref={svgRef} viewBox={`0 0 ${vw} ${vh}`} className={`fp-svg${editRoom ? " editing" : ""}`} role="img" onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={() => setFdrag(null)} aria-label={`Floor plan ${W} by ${H} metres with ${rxs.length} receivers and ${items.length} located tags`}>
         <defs><clipPath id="fp-clip"><rect x={pad} y={pad} width={W * s} height={H * s} /></clipPath></defs>
         <rect className="fp-floor" x={pad} y={pad} width={W * s} height={H * s} />
         {ticks.slice(1, -1).map((m) => <line key={`gx${m}`} className="fp-grid" x1={X(m)} y1={pad} x2={X(m)} y2={pad + H * s} />)}
@@ -176,34 +216,39 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
             fill={ZONE_COLORS[i % ZONE_COLORS.length]} stroke={ZONE_COLORS[i % ZONE_COLORS.length]} />
         ))}
 
-        {Object.entries(t.room.features).map(([id, f]) => {
+        {Object.entries(feats).map(([id, f]) => {
           if (f.type === "cutout") {
             // not part of the room: blank it out (past the outer wall line), then draw only its inner edges as wall
             const b = clampBox(f, W, H), x2 = b.x + b.w, y2 = b.y + b.h, e = 3;
             const edges = [[b.x, b.y, x2, b.y, b.y > 0], [x2, b.y, x2, y2, x2 < W], [x2, y2, b.x, y2, y2 < H], [b.x, y2, b.x, b.y, b.x > 0]];
             return (
-              <g key={id} className="fp-cut">
+              <g key={id} className={`fp-cut${editRoom ? " editable" : ""}`} {...grab(id, "move")} {...featKeys(id, f, "Cut-out area")}>
                 <rect className="fp-cutout" x={X(b.x) - (b.x <= 0 ? e : 0)} y={Y(b.y) - (b.y <= 0 ? e : 0)}
                   width={b.w * s + (b.x <= 0 ? e : 0) + (x2 >= W ? e : 0)} height={b.h * s + (b.y <= 0 ? e : 0) + (y2 >= H ? e : 0)} />
                 {edges.filter((g) => g[4]).map(([ax, ay, bx, by], k) => <line key={k} className="fp-outline" x1={X(ax)} y1={Y(ay)} x2={X(bx)} y2={Y(by)} />)}
+                {handle(x2, y2, id, "size", "Resize cut-out")}
               </g>
             );
           }
           if (f.type === "wall") {
             const w = clampWall(f, W, H), [ax, ay] = P([w.x1, w.y1]), [bx, by] = P([w.x2, w.y2]);
             return (
-              <g key={id} className={`fp-wall ${f.material || "brick"}`}>
+              <g key={id} className={`fp-wall ${f.material || "brick"}${editRoom ? " editable" : ""}`} {...grab(id, "move")} {...featKeys(id, f, `Wall ${f.label || ""}`)}>
                 <line x1={ax} y1={ay} x2={bx} y2={by} />
+                {editRoom && <line className="fp-hit" x1={ax} y1={ay} x2={bx} y2={by} />}
                 {f.label && <text x={(ax + bx) / 2} y={(ay + by) / 2 - 7} textAnchor="middle">{f.label}</text>}
+                {handle(w.x1, w.y1, id, "p1", "Wall end: drag to bend or stretch")}
+                {handle(w.x2, w.y2, id, "p2", "Wall end: drag to bend or stretch")}
               </g>
             );
           }
           if (f.type === "block") {
             const b = clampBox(f, W, H);
             return (
-              <g key={id} className="fp-block">
+              <g key={id} className={`fp-block${editRoom ? " editable" : ""}`} {...grab(id, "move")} {...featKeys(id, f, f.label || "Furniture")}>
                 <rect x={X(b.x)} y={Y(b.y)} width={b.w * s} height={b.h * s} />
                 {f.label && <text x={X(b.x + b.w / 2)} y={Y(b.y + b.h / 2) + 4} textAnchor="middle">{f.label}</text>}
+                {handle(b.x + b.w, b.y + b.h, id, "size", "Resize")}
               </g>
             );
           }
@@ -212,8 +257,9 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
           const mid = [(a[0] + b[0]) / 2 + w.n[0] * 14, (a[1] + b[1]) / 2 + w.n[1] * 14];
           const vertical = f.wall === "left" || f.wall === "right";
           return (
-            <g key={id} className={`fp-feat ${f.type}`}>
+            <g key={id} className={`fp-feat ${f.type}${editRoom ? " editable" : ""}`} {...grab(id, "move")} {...featKeys(id, f, f.label || WALL_NAME[f.type] || "Opening")}>
               <line className="fp-gap" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />
+              {editRoom && <line className="fp-hit" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />}
               {f.type === "window" && <>
                 <line className="fp-glass" x1={a[0] - w.n[0] * 2.5} y1={a[1] - w.n[1] * 2.5} x2={b[0] - w.n[0] * 2.5} y2={b[1] - w.n[1] * 2.5} />
                 <line className="fp-glass" x1={a[0] + w.n[0] * 2.5} y1={a[1] + w.n[1] * 2.5} x2={b[0] + w.n[0] * 2.5} y2={b[1] + w.n[1] * 2.5} />

@@ -430,6 +430,14 @@ input[type="range"] { accent-color: var(--ink); }
 .fp-wall.wood line { stroke-width: 3; }
 .fp-wall.concrete line { stroke-width: 6; }
 .fp-wall.metal line { stroke-width: 6; stroke-dasharray: 2 2; }
+/* room editing: drag on the map */
+.fp-svg.editing { touch-action: none; user-select: none; -webkit-user-select: none; } /* a stray text selection turns the next drag into a native text drag */
+.fp-svg.editing .fp-zone-name, .fp-svg.editing .fp-heat, .fp-svg.editing .fp-uncert, .fp-svg.editing .fp-ring { pointer-events: none; }
+.fp-svg .editable { cursor: move; }
+.fp-svg .editable:focus { outline: none; }
+.fp-svg .editable:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.fp-svg g line.fp-hit { stroke: transparent; stroke-width: 16; }
+.fp-svg .fp-handle { fill: var(--paper); stroke: var(--ink); stroke-width: 2; cursor: crosshair; }
 .fp-wall text { fill: var(--ink-2); font: 400 11px var(--font); paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
 .fp-show { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 12px; }
 .fp-show .seg button { padding: 3px 12px; }

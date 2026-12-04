@@ -82,3 +82,41 @@ export const crosses = (p, q, a, b) => side(p, q, a) * side(p, q, b) < 0 && side
 // Total wall loss (dB) on the straight path p -> q
 export const wallLoss = (p, q, walls = []) => walls.reduce((s, w) => s + (crosses(p, q, w.a, w.b) ? w.loss : 0), 0);
 export const inHole = (x, y, holes = []) => holes.some((h) => x > h.x && x < h.x + h.w && y > h.y && y < h.y + h.h);
+
+const r1 = (v) => Math.round(v * 10) / 10;
+const sameSpot = (a, b) => Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6;
+
+/* What a drag on the map changes, as { featureId: { field: value } }, ready to save.
+   features = values when the drag started, p = pointer now [x, y], d = [dx, dy] since the start (m).
+   mode: "move" the whole thing, "size" (furniture / cut-out corner handle), "p1" / "p2" (wall ends).
+   Wall ends that sit on the same corner move together, so a bent wall stays joined. */
+export function dragFeature(features, id, mode, p, d, W, H) {
+  const f = features[id];
+  const out = {};
+  if (!f) return out;
+  if (f.type === "block" || f.type === "cutout") {
+    if (mode === "size") {
+      out[id] = { w: r1(Math.max(0.1, Math.min(W - f.x, f.w + d[0]))), h: r1(Math.max(0.1, Math.min(H - f.y, f.h + d[1]))) };
+    } else {
+      const b = clampBox({ ...f, x: f.x + d[0], y: f.y + d[1] }, W, H);
+      out[id] = { x: r1(b.x), y: r1(b.y) };
+    }
+  } else if (f.type === "wall") {
+    for (const e of mode === "p1" ? [1] : mode === "p2" ? [2] : [1, 2]) {
+      const from = [f[`x${e}`], f[`y${e}`]];
+      const to = mode === "move" ? [from[0] + d[0], from[1] + d[1]] : p;
+      const x = r1(Math.min(W, Math.max(0, to[0]))), y = r1(Math.min(H, Math.max(0, to[1])));
+      for (const [oid, o] of Object.entries(features)) {
+        if (o?.type !== "wall") continue;
+        for (const k of [1, 2]) if (sameSpot([o[`x${k}`], o[`y${k}`]], from)) out[oid] = { ...out[oid], [`x${k}`]: x, [`y${k}`]: y };
+      }
+    }
+  } else {
+    // door / gate / window: snaps to the nearest wall, centred on the pointer
+    const gaps = { top: p[1], bottom: H - p[1], left: p[0], right: W - p[0] };
+    const wall = Object.keys(gaps).reduce((a, b) => (gaps[b] < gaps[a] ? b : a));
+    const along = wall === "top" || wall === "bottom" ? p[0] : p[1];
+    out[id] = { wall, at: r1(Math.max(0, along - (Number(f.len) || 1) / 2)) };
+  }
+  return out;
+}

@@ -1,6 +1,6 @@
 // Self-check for room geometry: node src/lib/room.test.mjs
 import assert from "node:assert/strict";
-import { wallSpan, doorSwing, clampBox, gridStep, roomGeometry, wallLoss, inHole } from "./room.js";
+import { wallSpan, doorSwing, clampBox, gridStep, roomGeometry, wallLoss, inHole, dragFeature } from "./room.js";
 
 const W = 5, H = 4;
 // clamped to the wall: a 2 m door at 4.5 m on a 5 m wall slides back to 3 m
@@ -31,4 +31,19 @@ assert.equal(c.walls.length, 4);
 assert.ok(inHole(4, 1, c.holes) && !inHole(1, 1, c.holes));
 assert.equal(wallLoss([2.5, 1], [5.5, 1], c.walls), 6);
 assert.equal(wallLoss([2.5, 1], [4, 1], c.walls), 3);
+// dragging: a box moves and stays in the room; its handle resizes it
+const fs = {
+  b: { type: "block", x: 1, y: 1, w: 1, h: 1 },
+  w1: { type: "wall", x1: 1, y1: 3, x2: 3, y2: 3 },
+  w2: { type: "wall", x1: 3, y1: 3, x2: 3, y2: 1 }, // bends off w1 at (3, 3)
+  d: { type: "door", wall: "top", at: 1, len: 1 },
+};
+assert.deepEqual(dragFeature(fs, "b", "move", [0, 0], [10, 0.5], W, H), { b: { x: 4, y: 1.5 } });
+assert.deepEqual(dragFeature(fs, "b", "size", [0, 0], [0.5, -0.5], W, H), { b: { w: 1.5, h: 0.5 } });
+// moving the bend corner drags both walls' ends with it
+assert.deepEqual(dragFeature(fs, "w1", "p2", [3.5, 2.5], [0, 0], W, H), { w1: { x2: 3.5, y2: 2.5 }, w2: { x1: 3.5, y1: 2.5 } });
+// moving the free end leaves the other wall alone
+assert.deepEqual(dragFeature(fs, "w1", "p1", [0.5, 3], [0, 0], W, H), { w1: { x1: 0.5, y1: 3 } });
+// a door dragged near the left wall moves onto it, centred on the pointer
+assert.deepEqual(dragFeature(fs, "d", "move", [0.2, 2], [0, 0], W, H), { d: { wall: "left", at: 1.5 } });
 console.log("room geometry: ok");
