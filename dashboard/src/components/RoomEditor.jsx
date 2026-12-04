@@ -1,16 +1,16 @@
 import { write } from "../lib/db";
-import { MATERIALS, WALL_TYPES } from "../lib/room";
+import { MATERIALS, SHAPES, WALL_TYPES, outlineToDb, shape } from "../lib/room";
 import { EditNum, EditText } from "./ui";
 
 // Typical sizes (m); resize on the map. Drawn only: furniture doesn't change the estimate.
 const FURNITURE = { Table: [1.2, 0.6], Desk: [1.4, 0.7], Chair: [0.5, 0.5], Shelf: [1, 0.4], Cabinet: [0.8, 0.5], Sofa: [2, 0.9], Bed: [2, 1.6], Rack: [1.2, 0.8] };
-const KIND = { block: "Furniture", wall: "Wall", cutout: "Not room" };
+const KIND = { block: "Furniture", wall: "Wall" };
 
 /* Room size plus a short list of what's in the room. Everything is placed, moved and
    resized by dragging it on the map; this list only adds, names, sets materials and removes.
    Every change saves to /settings/room, so all open dashboards redraw at once. */
 export function RoomEditor({ t }) {
-  const { W, H, features } = t.room;
+  const { W, H, features, outerMaterial } = t.room;
   const base = "settings/room/features";
   const set = (id, key, v) => write(`${base}/${id}/${key}`, v);
   const add = (f) => write(`${base}/${Date.now().toString(36)}`, f);
@@ -28,10 +28,9 @@ export function RoomEditor({ t }) {
       <div className="fp-edit-add">
         <b>Add</b>
         <button className="btn" onClick={() => add({ type: "wall", x1: r1(W / 4), y1: cy, x2: r1((W * 3) / 4), y2: cy, material: "drywall", label: "" })}>Wall</button>
-        <button className="btn" onClick={() => add({ type: "door", wall: "top", at: r1(W / 2 - 0.45), len: 0.9, label: "Door" })}>Door</button>
-        <button className="btn" onClick={() => add({ type: "window", wall: "right", at: r1(H / 2 - 0.6), len: 1.2, label: "Window" })}>Window</button>
-        <button className="btn" onClick={() => add({ type: "opening", wall: "bottom", at: r1(W / 2 - 1), len: 2, label: "Gate" })}>Gate</button>
-        <button className="btn" onClick={() => add({ type: "cutout", x: cx, y: 0, w: r1(W / 2), h: cy, material: "brick" })}>Cut a corner</button>
+        <button className="btn" onClick={() => add({ type: "door", x: cx, y: 0, len: 0.9, label: "Door" })}>Door</button>
+        <button className="btn" onClick={() => add({ type: "window", x: W, y: cy, len: 1.2, label: "Window" })}>Window</button>
+        <button className="btn" onClick={() => add({ type: "opening", x: cx, y: H, len: 2, label: "Gate" })}>Gate</button>
         <select value="" aria-label="Add furniture" onChange={(e) => {
           const [w, h] = FURNITURE[e.target.value];
           add({ type: "block", x: r1(cx - w / 2), y: r1(cy - h / 2), w, h, label: e.target.value });
@@ -40,16 +39,29 @@ export function RoomEditor({ t }) {
           {Object.keys(FURNITURE).map((k) => <option key={k} value={k}>{k}</option>)}
         </select>
       </div>
+      <div className="fp-edit-add">
+        <b>Room shape</b>
+        {Object.keys(SHAPES).map((k) => (
+          <button key={k} className="btn quiet" onClick={() => write("settings/room/outline", outlineToDb(shape(k, W, H)))}>{k}</button>
+        ))}
+        <label>Outer walls{" "}
+          <select value={outerMaterial} aria-label="Outer wall material" onChange={(e) => write("settings/room/outerMaterial", e.target.value)}>
+            {Object.entries(MATERIALS).map(([k, m]) => <option key={k} value={k}>{m.name} · {m.loss} dB</option>)}
+          </select>
+        </label>
+      </div>
       <p className="hint">
-        <b>Drag</b> anything on the map to move it. Drag a wall’s <b>end dot</b> to stretch or angle it; walls that meet move together. Drag the <b>corner dot</b> to resize furniture or a cut-out. Doors, windows and gates snap to the nearest wall.
-        Keyboard: focus an item, arrow keys move it 0.1 m, Delete removes it.
-        Walls and cut-outs (for L- or U-shaped rooms) weaken the signal by their material, and positions allow for it; furniture is drawn only.
+        <b>Shape the room:</b> drag a black <b>corner</b> to move it, drag a <b>+</b> on any wall to bend it there (an L, V, U, anything), double-click a corner to remove it.
+        Inner walls work the same way: drag their ends, drag their <b>+</b> to bend. Ends snap straight and join when dropped on each other; lengths show on every wall.
+        Drag furniture, doors, windows and gates to move them (doors stick to the nearest outer wall); the small dot on furniture resizes it.
+        Keyboard: focus an item or corner, arrow keys move it 0.1 m, Delete removes it.
+        Walls weaken the signal by their material and positions allow for it; furniture is drawn only.
       </p>
 
       <div className="fp-edit-size">
-        <b>Room size</b>
-        <label>Width <EditNum value={W} step={0.1} min={1} onSave={(v) => write("settings/room/w", v)} ariaLabel="Room width" /> m</label>
-        <label>Length <EditNum value={H} step={0.1} min={1} onSave={(v) => write("settings/room/h", v)} ariaLabel="Room length" /> m</label>
+        <b>Map area</b>
+        <label>Width <EditNum value={W} step={0.1} min={1} onSave={(v) => write("settings/room/w", v)} ariaLabel="Map width" /> m</label>
+        <label>Length <EditNum value={H} step={0.1} min={1} onSave={(v) => write("settings/room/h", v)} ariaLabel="Map length" /> m</label>
       </div>
 
       {list.length > 0 && (
@@ -61,7 +73,7 @@ export function RoomEditor({ t }) {
                 <tr key={id}>
                   <td><EditText value={f.label} placeholder="Name" ariaLabel="Name" onSave={(v) => set(id, "label", v || null)} /></td>
                   <td className="nowrap">
-                    {f.type === "wall" || f.type === "cutout" ? (
+                    {f.type === "wall" ? (
                       <>{KIND[f.type]}{" "}
                         <select value={f.material || "brick"} aria-label="Material" onChange={(e) => set(id, "material", e.target.value)}>
                           {Object.entries(MATERIALS).map(([k, m]) => <option key={k} value={k}>{m.name} · {m.loss} dB</option>)}

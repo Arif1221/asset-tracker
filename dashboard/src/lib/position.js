@@ -8,12 +8,12 @@
   number >= 3 works (a 4th receiver only improves the fit).
 */
 import { confidenceFromErr } from "./filter.js";
-import { inHole, wallLoss } from "./room.js";
+import { inPolygon, nearestOnPolygon, wallLoss } from "./room.js";
 import { DEFAULT_CAL } from "../config.js";
 
 const SWITCH = 0.7; // leave the answer near the last position only for one that fits at least 30% better
 
-// room: { w, h, walls?, holes? } (walls/holes from roomGeometry). A wall between a receiver and
+// room: { w, h, walls?, outline? } (from roomGeometry; outline = the room's corners, any shape). A wall between a receiver and
 // the tag weakens the signal by its loss, so the tag reads 10^(loss / 10n) times farther than it is;
 // the fit compares the measured distance with that "apparent" distance, not the straight-line one.
 export function solvePosition(reads, rxPos, maxD, room, nearM = 0.3, prev = null) {
@@ -61,7 +61,10 @@ export function solvePosition(reads, rxPos, maxD, room, nearM = 0.3, prev = null
   }
   // RSSI noise pushes estimates slightly past walls; accept up to 0.5 m outside, then clamp
   const TOL = 0.5;
-  const outside = (x, y) => room && (x < -TOL || y < -TOL || x > room.w + TOL || y > room.h + TOL || inHole(x, y, room.holes));
+  const poly = room?.outline;
+  const outside = (x, y) => room && (poly
+    ? !inPolygon(x, y, poly) && nearestOnPolygon(x, y, poly).d > TOL
+    : x < -TOL || y < -TOL || x > room.w + TOL || y > room.h + TOL);
   const seen = (p, x, y) => Math.hypot(x - p.x, y - p.y) * stretch(p, x, y);
   const cost = (x, y) =>
     pts.reduce((c, p) => c + wt(p) * (seen(p, x, y) - p.d) ** 2, 0) +
@@ -103,7 +106,8 @@ export function solvePosition(reads, rxPos, maxD, room, nearM = 0.3, prev = null
   const here = prev && fits.reduce((a, b) => (Math.hypot(b.x - prev.x, b.y - prev.y) < Math.hypot(a.x - prev.x, a.y - prev.y) ? b : a));
   let { x, y, c } = here && here.c < 1e6 && best.c > here.c * SWITCH ? here : best;
   if (c >= 1e6) return null;
-  if (room) { x = Math.min(room.w, Math.max(0, x)); y = Math.min(room.h, Math.max(0, y)); }
+  if (poly) { if (!inPolygon(x, y, poly)) ({ x, y } = nearestOnPolygon(x, y, poly)); }
+  else if (room) { x = Math.min(room.w, Math.max(0, x)); y = Math.min(room.h, Math.max(0, y)); }
   const err = Math.sqrt(pts.reduce((acc, p) => acc + wt(p) * (seen(p, x, y) - p.d) ** 2, 0) / ws);
   return { x, y, err, residual: err, ...confidenceFromErr(err, pts.length), used: pts };
 }

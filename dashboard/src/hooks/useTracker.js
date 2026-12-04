@@ -5,7 +5,7 @@ import { approx, makeModel, signalOf, trimmedMean } from "../lib/distance";
 import { RssiKalman, medianFilter, PositionTracker } from "../lib/filter";
 import { solvePosition } from "../lib/position";
 import { nextZoneState } from "../lib/zone";
-import { roomGeometry } from "../lib/room";
+import { roomGeometry, roomOutline } from "../lib/room";
 
 /*
   All live state of the system, derived in one place:
@@ -106,7 +106,8 @@ export function useTracker() {
   const W = Number(room.w) || 5;
   const H = Number(room.h) || 5;
   // inner walls + cut-out areas: the solver allows for the signal they block
-  const geo = useMemo(() => roomGeometry(room.features, W, H), [room.features, W, H]);
+  const outline = useMemo(() => roomOutline(room.outline, W, H), [room.outline, W, H]);
+  const geo = useMemo(() => roomGeometry(room.features, W, H, outline, room.outerMaterial), [room.features, W, H, outline, room.outerMaterial]);
   const receivers = useMemo(() => {
     const ids = [...new Set([...Object.keys(live), ...Object.keys(heartbeats), ...Object.keys(layout)])].sort();
     return ids.map((id, i) => {
@@ -282,7 +283,7 @@ export function useTracker() {
   }, [tags, receivers]);
 
   return {
-    live, devices, calibration, cfg, serverNow, connected, room: { W, H, features: room.features || {} },
+    live, devices, calibration, cfg, serverNow, connected, room: { W, H, features: room.features || {}, outline, outerMaterial: room.outerMaterial || "brick" },
     receivers, tags, smooth, events, label, zoneLabel, isNamed, modelOf,
     history: histRef.current, histTick, firstSeen: firstSeenRef.current,
     // Raw (unfiltered) RSSI per receiver|tag, 20 s window — for offline filter

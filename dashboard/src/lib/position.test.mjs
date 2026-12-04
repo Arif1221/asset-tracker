@@ -74,9 +74,9 @@ console.log("position residual + whyNoPosition: ok");
   assert.ok(off(withWalls) < 0.15, `wall-aware fix off by ${off(withWalls)}`);
   // ignoring the wall, the best fit is pushed outside the room (no fix) or well off
   assert.ok(!noWalls || off(noWalls) > 0.5, "expected the wall to matter");
-  // a cut-out corner is not room: no fix may land inside it
-  const cut = roomGeometry({ c: { type: "cutout", x: 3, y: 0, w: 3, h: 3 } }, 6, 6);
-  const fixCut = solvePosition(reads, rx4, 20, { w: 6, h: 6, ...cut });
-  assert.ok(!fixCut || !(fixCut.x > 3 && fixCut.y < 3), `fix inside cut-out: ${JSON.stringify(fixCut)}`);
+  // an L-shaped room: no fix may land in the missing corner
+  const L = [[0, 0], [3, 0], [3, 3], [6, 3], [6, 6], [0, 6]];
+  const fixL = solvePosition(reads, rx4, 20, { w: 6, h: 6, ...roomGeometry({}, 6, 6, L) });
+  assert.ok(!fixL || !(fixL.x > 3 && fixL.y < 3), `fix outside the L: ${JSON.stringify(fixL)}`);
 }
 console.log("position with walls: ok");

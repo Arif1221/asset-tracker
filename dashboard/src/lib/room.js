@@ -22,9 +22,9 @@ export function wallSpan(f, W, H) {
   return { P, u, n, len, at };
 }
 
-// Door leaf hinged at P, drawn open 90° into the room. Returns points in metres plus the SVG sweep flag.
-export function doorSwing(f, W, H) {
-  const { P, u, n, len } = wallSpan(f, W, H);
+// Door leaf hinged at P, drawn open 90° into the room. Takes a span from featureSpan / wallSpan.
+// Returns points in metres plus the SVG sweep flag.
+export function doorSwing({ P, u, n, len }) {
   const end = [P[0] + u[0] * len, P[1] + u[1] * len];   // closed leaf tip
   const open = [P[0] + n[0] * len, P[1] + n[1] * len];  // open leaf tip
   // y grows downward, so a positive cross product is a clockwise turn from u to n
@@ -41,9 +41,11 @@ export const clampBox = (f, W, H) => {
 export const gridStep = (W, H) => { const m = Math.max(W, H); return m > 60 ? 10 : m > 25 ? 5 : m > 12 ? 2 : 1; };
 
 /* Room shape and signal-blocking walls.
-     inner wall: { type: "wall", x1, y1, x2, y2, material, label? }  (chain several for a bent wall)
-     cut-out:    { type: "cutout", x, y, w, h, material }  area that is NOT room (L- or U-shaped rooms);
-                 its edges are walls too.
+     outline:    settings/room/outline = [{x, y}, ...] corners in order; its edges are the outer walls
+                 (any shape: L, U, T, V, ...). Missing = the W × H rectangle.
+     inner wall: { type: "wall", x1, y1, x2, y2, material, label? }  (bent walls are chains of these)
+     door / gate / window: { type, x, y, len, label? }  sits on the outer wall nearest (x, y).
+                 Older ones use { wall: "top" | ..., at } on the W × H box and still work.
    Loss per wall at 2.4 GHz, typical published figures: measure your own wall if it matters. */
 export const MATERIALS = {
   drywall: { name: "Drywall / partition", loss: 3 },
@@ -53,27 +55,83 @@ export const MATERIALS = {
   concrete: { name: "Concrete", loss: 12 },
   metal: { name: "Metal", loss: 20 },
 };
-const lossOf = (f) => (Number.isFinite(f.loss) ? f.loss : (MATERIALS[f.material] ?? MATERIALS.brick).loss);
+const lossOf = (f) => (Number.isFinite(f?.loss) ? f.loss : (MATERIALS[f?.material] ?? MATERIALS.brick).loss);
+
+const r1 = (v) => Math.round(v * 10) / 10;
+const inBox = (p, W, H) => [r1(clamp(p[0], 0, W)), r1(clamp(p[1], 0, H))];
 
 export const clampWall = (f, W, H) => ({
   x1: clamp(f.x1, 0, W), y1: clamp(f.y1, 0, H), x2: clamp(f.x2, 0, W), y2: clamp(f.y2, 0, H),
 });
 
-// Walls the signal passes through, and the areas that are not part of the room
-export function roomGeometry(features = {}, W, H) {
-  const walls = [], holes = [];
-  for (const f of Object.values(features || {})) {
-    if (f?.type === "wall") {
-      const w = clampWall(f, W, H);
-      walls.push({ a: [w.x1, w.y1], b: [w.x2, w.y2], loss: lossOf(f) });
-    } else if (f?.type === "cutout") {
-      const { x, y, w, h } = clampBox(f, W, H);
-      holes.push({ x, y, w, h });
-      const c = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
-      for (let i = 0; i < 4; i++) walls.push({ a: c[i], b: c[(i + 1) % 4], loss: lossOf(f) });
-    }
+// Room outline as [[x, y], ...]; the W × H rectangle until one is drawn
+export function roomOutline(raw, W, H) {
+  const pts = Object.values(raw || {}).filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y)).map((p) => [clamp(p.x, 0, W), clamp(p.y, 0, H)]);
+  return pts.length >= 3 ? pts : [[0, 0], [W, 0], [W, H], [0, H]];
+}
+export const outlineToDb = (pts) => pts.map(([x, y]) => ({ x, y }));
+
+// Starting shapes; bend them from there
+export const SHAPES = {
+  Rectangle: (W, H) => [[0, 0], [W, 0], [W, H], [0, H]],
+  "L shape": (W, H) => [[0, 0], [W / 2, 0], [W / 2, H / 2], [W, H / 2], [W, H], [0, H]],
+  "U shape": (W, H) => [[0, 0], [W / 3, 0], [W / 3, H / 2], [(2 * W) / 3, H / 2], [(2 * W) / 3, 0], [W, 0], [W, H], [0, H]],
+  "T shape": (W, H) => [[0, 0], [W, 0], [W, H / 2], [(2 * W) / 3, H / 2], [(2 * W) / 3, H], [W / 3, H], [W / 3, H / 2], [0, H / 2]],
+};
+export const shape = (name, W, H) => SHAPES[name](W, H).map((p) => inBox(p, W, H));
+
+// Shoelace: > 0 when the corners run clockwise on screen (y grows downward)
+export const signedArea = (poly) => poly.reduce((s, a, i) => { const b = poly[(i + 1) % poly.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0);
+
+export const inPolygon = (x, y, poly) => {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
   }
-  return { walls, holes };
+  return c;
+};
+const nearestOnSegment = (p, a, b) => {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const t = clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1e-12), 0, 1);
+  return { x: a[0] + t * dx, y: a[1] + t * dy, t };
+};
+// Closest point on the outline: { x, y, d, i (edge index), t (0-1 along the edge) }
+export const nearestOnPolygon = (x, y, poly) => poly.reduce((best, a, i) => {
+  const q = nearestOnSegment([x, y], a, poly[(i + 1) % poly.length]);
+  const d = Math.hypot(q.x - x, q.y - y);
+  return !best || d < best.d ? { ...q, d, i } : best;
+}, null);
+
+// Where a door / gate / window lies: start P, unit u along the wall, unit n into the room
+export function featureSpan(f, outline, W, H) {
+  let x = f.x, y = f.y;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) {
+    // older items: { wall: "top", at } on the W x H box -> its middle, then onto the nearest outer wall
+    const w = wallSpan(f, W, H);
+    [x, y] = [w.P[0] + (w.u[0] * w.len) / 2, w.P[1] + (w.u[1] * w.len) / 2];
+  }
+  const q = nearestOnPolygon(x, y, outline);
+  const a = outline[q.i], b = outline[(q.i + 1) % outline.length];
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-6;
+  const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+  const len = clamp(f.len, 0.1, L);
+  const at = clamp(q.t * L - len / 2, 0, L - len);
+  const s = signedArea(outline) > 0 ? 1 : -1;
+  return { P: [a[0] + u[0] * at, a[1] + u[1] * at], u, n: [0 - u[1] * s, u[0] * s + 0], len, at }; // "0 -" and "+ 0" turn -0 into 0
+}
+
+// Walls the signal passes through: inner walls plus the outer walls (which matter in L / U rooms)
+export function roomGeometry(features = {}, W, H, outline = roomOutline(null, W, H), outerMaterial = "brick") {
+  const walls = [];
+  for (const f of Object.values(features || {})) {
+    if (f?.type !== "wall") continue;
+    const w = clampWall(f, W, H);
+    walls.push({ a: [w.x1, w.y1], b: [w.x2, w.y2], loss: lossOf(f) });
+  }
+  const outer = lossOf({ material: outerMaterial });
+  outline.forEach((a, i) => walls.push({ a, b: outline[(i + 1) % outline.length], loss: outer }));
+  return { walls, outline };
 }
 
 const side = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
@@ -81,20 +139,49 @@ const side = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] 
 export const crosses = (p, q, a, b) => side(p, q, a) * side(p, q, b) < 0 && side(a, b, p) * side(a, b, q) < 0;
 // Total wall loss (dB) on the straight path p -> q
 export const wallLoss = (p, q, walls = []) => walls.reduce((s, w) => s + (crosses(p, q, w.a, w.b) ? w.loss : 0), 0);
-export const inHole = (x, y, holes = []) => holes.some((h) => x > h.x && x < h.x + h.w && y > h.y && y < h.y + h.h);
 
-const r1 = (v) => Math.round(v * 10) / 10;
+/* Snapping, so square corners and joined walls are easy by hand:
+   a point within JOIN of another corner lands exactly on it; otherwise each axis within LINE of
+   a neighbour lines up with it (straight walls, right angles). */
+const JOIN = 0.3, LINE = 0.25;
+export function snap(p, joins = [], lines = []) {
+  const hit = joins.find((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < JOIN);
+  if (hit) return [hit[0], hit[1]];
+  let [x, y] = p;
+  for (const q of lines) {
+    if (Math.abs(x - q[0]) < LINE) x = q[0];
+    if (Math.abs(y - q[1]) < LINE) y = q[1];
+  }
+  return [x, y];
+}
+
+// Outline edits: "v" moves corner i, "mid" adds a bend in edge i (after corner i)
+export function dragOutline(outline, mode, i, p, W, H) {
+  const n = outline.length;
+  const near = mode === "v" ? [outline[(i + n - 1) % n], outline[(i + 1) % n]] : [outline[i], outline[(i + 1) % n]];
+  const q = snap(inBox(p, W, H), [], near);
+  const out = outline.slice();
+  if (mode === "v") out[i] = q;
+  else out.splice(i + 1, 0, q);
+  return out;
+}
+export const removeCorner = (outline, i) => (outline.length > 3 ? outline.filter((_, k) => k !== i) : outline);
+
 const sameSpot = (a, b) => Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6;
+const wallEnds = (features, skip) => Object.entries(features).filter(([id, o]) => o?.type === "wall" && id !== skip)
+  .flatMap(([, o]) => [[o.x1, o.y1], [o.x2, o.y2]]);
 
 /* What a drag on the map changes, as { featureId: { field: value } }, ready to save.
    features = values when the drag started, p = pointer now [x, y], d = [dx, dy] since the start (m).
-   mode: "move" the whole thing, "size" (furniture / cut-out corner handle), "p1" / "p2" (wall ends).
-   Wall ends that sit on the same corner move together, so a bent wall stays joined. */
-export function dragFeature(features, id, mode, p, d, W, H) {
+   mode: "move" the whole thing, "size" (furniture corner), "p1" / "p2" (wall ends),
+   "mid" (bend a wall: it splits at the pointer into itself + a new wall `newId`).
+   Wall ends that sit on the same corner move together, so a bent wall stays joined;
+   a dragged end snaps onto other wall ends and outline corners, and lines up with its own wall. */
+export function dragFeature(features, id, mode, p, d, W, H, { outline = [], newId } = {}) {
   const f = features[id];
   const out = {};
   if (!f) return out;
-  if (f.type === "block" || f.type === "cutout") {
+  if (f.type === "block") {
     if (mode === "size") {
       out[id] = { w: r1(Math.max(0.1, Math.min(W - f.x, f.w + d[0]))), h: r1(Math.max(0.1, Math.min(H - f.y, f.h + d[1]))) };
     } else {
@@ -102,21 +189,27 @@ export function dragFeature(features, id, mode, p, d, W, H) {
       out[id] = { x: r1(b.x), y: r1(b.y) };
     }
   } else if (f.type === "wall") {
+    const a = [f.x1, f.y1], b = [f.x2, f.y2];
+    if (mode === "mid") {
+      const q = snap(inBox(p, W, H), [], [a, b]);
+      out[id] = { x2: q[0], y2: q[1] };
+      if (newId) out[newId] = { type: "wall", material: f.material || "brick", x1: q[0], y1: q[1], x2: f.x2, y2: f.y2 };
+      return out;
+    }
     for (const e of mode === "p1" ? [1] : mode === "p2" ? [2] : [1, 2]) {
-      const from = [f[`x${e}`], f[`y${e}`]];
-      const to = mode === "move" ? [from[0] + d[0], from[1] + d[1]] : p;
-      const x = r1(Math.min(W, Math.max(0, to[0]))), y = r1(Math.min(H, Math.max(0, to[1])));
+      const from = e === 1 ? a : b;
+      let to;
+      if (mode === "move") to = inBox([from[0] + d[0], from[1] + d[1]], W, H);
+      else to = snap(inBox(p, W, H), [...wallEnds(features, id).filter((q) => !sameSpot(q, from)), ...outline], [e === 1 ? b : a]);
       for (const [oid, o] of Object.entries(features)) {
         if (o?.type !== "wall") continue;
-        for (const k of [1, 2]) if (sameSpot([o[`x${k}`], o[`y${k}`]], from)) out[oid] = { ...out[oid], [`x${k}`]: x, [`y${k}`]: y };
+        for (const k of [1, 2]) if (sameSpot([o[`x${k}`], o[`y${k}`]], from)) out[oid] = { ...out[oid], [`x${k}`]: to[0], [`y${k}`]: to[1] };
       }
     }
   } else {
-    // door / gate / window: snaps to the nearest wall, centred on the pointer
-    const gaps = { top: p[1], bottom: H - p[1], left: p[0], right: W - p[0] };
-    const wall = Object.keys(gaps).reduce((a, b) => (gaps[b] < gaps[a] ? b : a));
-    const along = wall === "top" || wall === "bottom" ? p[0] : p[1];
-    out[id] = { wall, at: r1(Math.max(0, along - (Number(f.len) || 1) / 2)) };
+    // door / gate / window: remember the point; it is drawn on the outer wall nearest to it
+    const [x, y] = inBox(p, W, H);
+    out[id] = { x, y, wall: null, at: null };
   }
   return out;
 }

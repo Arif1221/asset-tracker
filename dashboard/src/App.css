@@ -420,9 +420,6 @@ input[type="range"] { accent-color: var(--ink); }
 .fp-feat-name { fill: var(--ink-2); font: 400 11px var(--font); paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
 .fp-block rect { fill: var(--grey); stroke: var(--ink-3); stroke-width: 1; }
 .fp-block text { fill: var(--ink-2); font: 700 11px var(--font); }
-/* cut-out = not room: page colour, inner edges drawn as outer wall */
-.fp-cutout { fill: var(--paper); }
-.fp-outline { stroke: var(--ink); stroke-width: 2; stroke-linecap: square; }
 /* inner walls: thicker = blocks more signal */
 .fp-wall line { stroke: var(--ink); stroke-width: 4; stroke-linecap: round; }
 .fp-wall.drywall line, .fp-wall.glass line { stroke-width: 2.5; }
@@ -432,10 +429,16 @@ input[type="range"] { accent-color: var(--ink); }
 .fp-wall.metal line { stroke-width: 6; stroke-dasharray: 2 2; }
 /* room editing: drag on the map */
 .fp-svg.editing { touch-action: none; user-select: none; -webkit-user-select: none; } /* a stray text selection turns the next drag into a native text drag */
-.fp-svg.editing .fp-zone-name, .fp-svg.editing .fp-heat, .fp-svg.editing .fp-uncert, .fp-svg.editing .fp-ring { pointer-events: none; }
+.fp-svg.editing .fp-rx:not(.edit), .fp-svg.editing .fp-zone-name, .fp-svg.editing .fp-heat, .fp-svg.editing .fp-uncert, .fp-svg.editing .fp-ring { pointer-events: none; }
 .fp-svg .editable { cursor: move; }
 .fp-svg .editable:focus { outline: none; }
 .fp-svg .editable:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.fp-svg .fp-handle.corner { fill: var(--ink); stroke: var(--paper); cursor: move; }
+.fp-svg .fp-plus { cursor: copy; }
+.fp-svg .fp-plus circle { fill: var(--paper); stroke: var(--ink-3); stroke-width: 1.5; }
+.fp-svg .fp-plus path { stroke: var(--ink); stroke-width: 1.5; }
+.fp-svg .fp-plus:hover circle { stroke: var(--ink); }
+.fp-len { fill: var(--ink-3); font: 400 10px var(--font); paint-order: stroke; stroke: #fff; stroke-width: 3px; pointer-events: none; }
 .fp-svg g line.fp-hit { stroke: transparent; stroke-width: 16; }
 .fp-svg .fp-handle { fill: var(--paper); stroke: var(--ink); stroke-width: 2; cursor: crosshair; }
 .fp-wall text { fill: var(--ink-2); font: 400 11px var(--font); paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
