@@ -13,18 +13,25 @@
 // State is a single dBm value. Q = process noise (how fast the true RSSI can
 // drift, dB^2 per reading), R = measurement noise (dB^2). Defaults suit a
 // mostly-stationary tag read about once a second: Q 0.5, R 9 (3 dB std).
+// A fade is one or two odd readings; this many outliers in a row is a real move.
+export const REJECT_STREAK = 3;
+
 export class RssiKalman {
   constructor({ q = 0.5, r = 9, p0 = 25 } = {}) {
     this.q = q;
     this.r = r;
+    this.p0 = p0;
     this.x = null; // filtered RSSI (dBm), null until the first accepted sample
     this.p = p0; // estimate variance
     this.rejected = 0; // samples discarded as outliers
+    this.streak = 0; // outliers in a row
     this.accepted = 0;
   }
   // Returns the filtered value, or the previous filtered value when the sample
   // is rejected as an outlier (>2 sigma from the prediction). The first
   // sample is always accepted — there is nothing to compare it against yet.
+  // REJECT_STREAK outliers in a row re-seed the filter at the new level, or a
+  // real move would be rejected forever (the gate never widens on rejects).
   update(z) {
     if (!Number.isFinite(z)) return this.x;
     if (this.x === null) {
@@ -36,8 +43,13 @@ export class RssiKalman {
     const sigma = Math.sqrt(pPred + this.r);
     if (Math.abs(z - this.x) > 2 * sigma) {
       this.rejected++;
-      return this.x; // outlier: hold the last good estimate
+      if (++this.streak < REJECT_STREAK) return this.x; // outlier: hold the last good estimate
+      this.x = z;
+      this.p = this.p0;
+      this.streak = 0;
+      return this.x;
     }
+    this.streak = 0;
     const k = pPred / (pPred + this.r);
     this.x = this.x + k * (z - this.x);
     this.p = (1 - k) * pPred;
@@ -66,6 +78,9 @@ export const medianFilter = (values) => {
 // a speed above maxSpeedMps (default 2 m/s, brisk walk) is treated as noise
 // and does not move the track. measStd is the fix's own error estimate
 // (solvePosition's residual, metres) — a shaky fix counts for less.
+// P is 4x4, stored row-major. Start fairly certain of position, unsure of velocity.
+const P0 = [0.09, 0, 0, 0, 0, 0.09, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
 export class PositionTracker {
   constructor(x, y, { maxSpeedMps = 2, q = 0.05 } = {}) {
     this.x = x;
@@ -74,9 +89,9 @@ export class PositionTracker {
     this.vy = 0;
     this.maxSpeedMps = maxSpeedMps;
     this.q = q; // process-noise density (m^2/s^3-ish); small = trust the model
-    // P is 4x4, stored row-major. Start fairly certain of position, unsure of velocity.
-    this.p = [0.09, 0, 0, 0, 0, 0.09, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    this.p = P0.slice();
     this.rejected = 0;
+    this.streak = 0; // gated fixes in a row
     this.updates = 0;
   }
   get pos() {
@@ -100,13 +115,21 @@ export class PositionTracker {
     const dx = fix.x - px;
     const dy = fix.y - py;
     const impliedSpeed = Math.hypot(dx, dy) / dt;
+    // REJECT_STREAK gated fixes in a row mean the tag really is over there (carried,
+    // or the solver settled on the other mirror side): restart the track at the fix,
+    // or the gate, measured from a prediction that no longer moves, rejects it forever.
     if (impliedSpeed > this.maxSpeedMps + 3 * Math.max(measStd, 0.3) / dt) {
       this.rejected++;
+      if (++this.streak >= REJECT_STREAK) {
+        Object.assign(this, { x: fix.x, y: fix.y, vx: 0, vy: 0, p: P0.slice(), streak: 0 });
+        return this.pos;
+      }
       this.x = px;
       this.y = py;
       this.p = Pp;
       return this.pos;
     }
+    this.streak = 0;
     // --- correct with the measurement (H picks out x, y only) ---
     const r = Math.max(measStd, 0.1) ** 2;
     const sxx = Pp[0] + r;
