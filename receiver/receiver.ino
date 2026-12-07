@@ -15,8 +15,14 @@
 // verified. If the linker can't find these symbols, pin the single Firebase
 // root instead — see receiver/root_ca.example.h (copy it to root_ca.h first;
 // the real cert file is git-ignored).
+// root_ca.h present (git-ignored) = pin those roots; absent = the bundle. A fresh clone still compiles.
+#if __has_include("root_ca.h")
+#include "root_ca.h"
+#define PINNED_ROOTS 1
+#else
 extern const uint8_t x509_crt_bundle_start[] asm("_binary_x509_crt_bundle_start");
 extern const uint8_t x509_crt_bundle_end[] asm("_binary_x509_crt_bundle_end");
+#endif
 
 // ---- Config (same for all receivers) ----
 const char* FW_VER    = "1.4";  // 1.4: TLS bundle verification + optional DB_AUTH; RSSI measurement unchanged, so 1.3 calibrations stay valid
@@ -165,7 +171,13 @@ void setup() {
   // single Firebase root instead (receiver/root_ca.example.h) — do NOT re-add
   // setInsecure(). Note: Firebase chains to Google Trust Services roots
   // (cross-signed by GlobalSign), NOT to ISRG Root X1 (Let's Encrypt).
+#ifdef PINNED_ROOTS
+  tls.setCACert(ROOT_CA);
+  Serial.println("TLS: pinned roots from root_ca.h");
+#else
   tls.setCACertBundle(x509_crt_bundle_start, x509_crt_bundle_end - x509_crt_bundle_start);
+  Serial.println("TLS: ESP-IDF certificate bundle");
+#endif
   http.setReuse(true);
 
   BLEDevice::init("");
