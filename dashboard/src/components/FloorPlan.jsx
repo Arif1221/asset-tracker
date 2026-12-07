@@ -134,7 +134,8 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
     ringIdx[rx.id] = k + 1;
     const ringM = read.dist.far ? read.dist.limit : Math.max(read.d, 0);
     const ringPx = Math.max(14, ringM * s);
-    const ang = ((-90 + k * 55) * Math.PI) / 180;
+    // marker on the ring toward the room's middle (straight up left it off the map for receivers near the top wall)
+    const ang = Math.atan2(H / 2 - rx.y, W / 2 - rx.x) + (k * 55 * Math.PI) / 180;
     items.push({
       tag, kind: "ring", cx: X(rx.x), cy: Y(rx.y), ringPx, far: read.dist.far, text: read.dist.short,
       x: X(rx.x) + ringPx * Math.cos(ang), y: Y(rx.y) + ringPx * Math.sin(ang),
@@ -220,6 +221,8 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
   const metres = (a, b) => `${Math.hypot(b[0] - a[0], b[1] - a[1]).toFixed(1)} m`;
   const nudge = (rx, dx, dy) => onPlace(rx.id, r1(Math.min(W, Math.max(0, rx.x + dx))), r1(Math.min(H, Math.max(0, rx.y + dy))));
   const segs = wallSegments(feats, outline, W, H); // walls a door / gate / window can sit in
+  const spans = Object.fromEntries(Object.entries(feats).filter(([, f]) => WALL_NAME[f.type]).map(([id, f]) => [id, featureSpan(f, outline, W, H, segs)]));
+  const ends = (w) => [P(w.P), P([w.P[0] + w.u[0] * w.len, w.P[1] + w.u[1] * w.len])];
   const outlinePts = outline.map(([x, y]) => `${X(x)},${Y(y)}`).join(" ");
   const ticks = Array.from({ length: Math.floor(W / step) + 1 }, (_, i) => i * step);
   const ticksY = Array.from({ length: Math.floor(H / step) + 1 }, (_, i) => i * step);
@@ -236,8 +239,16 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
         </div>
       )}
       <svg ref={svgRef} viewBox={`0 0 ${vw} ${vh}`} className={`fp-svg${editRoom ? " editing" : ""}`} role="img" onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={() => { setFdrag(null); setOdrag(null); }} aria-label={`Floor plan ${W} by ${H} metres with ${rxs.length} receivers and ${items.length} located tags`}>
-        <defs><clipPath id="fp-clip"><polygon points={outlinePts} /></clipPath></defs>
+        <defs>
+          <clipPath id="fp-clip"><polygon points={outlinePts} /></clipPath>
+          {/* doors / gates / windows cut the walls they sit in, so the floor shows through */}
+          <mask id="fp-cut" maskUnits="userSpaceOnUse" x="0" y="0" width={vw} height={vh}>
+            <rect width={vw} height={vh} fill="#fff" />
+            {Object.entries(spans).map(([id, w]) => { const [a, b] = ends(w); return <line key={id} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#000" strokeWidth="10" />; })}
+          </mask>
+        </defs>
         <polygon className="fp-floor" points={outlinePts} />
+        <polygon className="fp-outline" points={outlinePts} mask="url(#fp-cut)" />
         <g clipPath="url(#fp-clip)">
           {ticks.slice(1, -1).map((m) => <line key={`gx${m}`} className="fp-grid" x1={X(m)} y1={pad} x2={X(m)} y2={pad + H * s} />)}
           {ticksY.slice(1, -1).map((m) => <line key={`gy${m}`} className="fp-grid" x1={pad} y1={Y(m)} x2={pad + W * s} y2={Y(m)} />)}
@@ -256,7 +267,7 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
             const w = clampWall(f, W, H), [ax, ay] = P([w.x1, w.y1]), [bx, by] = P([w.x2, w.y2]);
             return (
               <g key={id} className={`fp-wall ${f.material || "brick"}${editRoom ? " editable" : ""}`} {...grab(id, "move")} {...featKeys(id, f, `Wall ${f.label || ""}`)}>
-                <line x1={ax} y1={ay} x2={bx} y2={by} />
+                <line x1={ax} y1={ay} x2={bx} y2={by} mask="url(#fp-cut)" />
                 {editRoom && <line className="fp-hit" x1={ax} y1={ay} x2={bx} y2={by} />}
                 {f.label && <text x={(ax + bx) / 2} y={(ay + by) / 2 - 7} textAnchor="middle">{f.label}</text>}
                 {editRoom && <text className="fp-len" x={(ax + bx) / 2} y={(ay + by) / 2 + 16} textAnchor="middle">{metres([w.x1, w.y1], [w.x2, w.y2])}</text>}
@@ -277,13 +288,11 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
             );
           }
           if (!WALL_NAME[f.type]) return null;
-          const w = featureSpan(f, outline, W, H, segs);
-          const a = P(w.P), b = P([w.P[0] + w.u[0] * w.len, w.P[1] + w.u[1] * w.len]);
+          const w = spans[id], [a, b] = ends(w);
           const mid = [(a[0] + b[0]) / 2 + w.n[0] * 14, (a[1] + b[1]) / 2 + w.n[1] * 14];
           const vertical = Math.abs(w.u[1]) > Math.abs(w.u[0]);
           return (
             <g key={id} className={`fp-feat ${f.type}${editRoom ? " editable" : ""}`} {...grab(id, "move")} {...featKeys(id, f, f.label || WALL_NAME[f.type] || "Opening")}>
-              <line className="fp-gap" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />
               {editRoom && <line className="fp-hit" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />}
               {f.type === "window" && <>
                 <line className="fp-glass" x1={a[0] - w.n[0] * 2.5} y1={a[1] - w.n[1] * 2.5} x2={b[0] - w.n[0] * 2.5} y2={b[1] - w.n[1] * 2.5} />
@@ -294,8 +303,8 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
                 return <><line className="fp-leaf" x1={hx} y1={hy} x2={ox} y2={oy} /><path className="fp-swing" d={`M${ex},${ey} A${r},${r} 0 0 ${d.sweep} ${ox},${oy}`} /></>;
               })()}
               {f.type === "opening" && <>
-                <line className="fp-jamb" x1={a[0]} y1={a[1]} x2={a[0] + w.n[0] * 6} y2={a[1] + w.n[1] * 6} />
-                <line className="fp-jamb" x1={b[0]} y1={b[1]} x2={b[0] + w.n[0] * 6} y2={b[1] + w.n[1] * 6} />
+                <line className="fp-jamb" x1={a[0] - w.n[0] * 5} y1={a[1] - w.n[1] * 5} x2={a[0] + w.n[0] * 5} y2={a[1] + w.n[1] * 5} />
+                <line className="fp-jamb" x1={b[0] - w.n[0] * 5} y1={b[1] - w.n[1] * 5} x2={b[0] + w.n[0] * 5} y2={b[1] + w.n[1] * 5} />
               </>}
               {f.label && <text className="fp-feat-name" x={mid[0]} y={mid[1] + 4} textAnchor="middle"
                 transform={vertical ? `rotate(-90 ${mid[0]} ${mid[1] + 4})` : undefined}>{f.label}</text>}
@@ -343,7 +352,8 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
 
         <g clipPath="url(#fp-clip)">
           {items.filter((i) => i.kind === "ring").map((i) => <circle key={`rg${i.tag.id}`} className={`fp-ring ${i.tag.zoneUncertain ? "uncertain" : ""}`} cx={i.cx} cy={i.cy} r={i.ringPx} />)}
-          {items.filter((i) => i.kind === "pos").map((i) => <circle key={`un${i.tag.id}`} className={`fp-uncert ${i.tag.zoneUncertain ? "uncertain" : ""}`} cx={i.x} cy={i.y} r={i.rPx} />)}
+          {/* only the selected tag's error circle: one per tag stacked into an unreadable blob */}
+          {items.filter((i) => i.kind === "pos" && i.tag.id === selected).map((i) => <circle key={`un${i.tag.id}`} className={`fp-uncert ${i.tag.zoneUncertain ? "uncertain" : ""}`} cx={i.x} cy={i.y} r={i.rPx} />)}
         </g>
 
         {rxs.map((rx) => (
@@ -364,7 +374,8 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
           </g>
         ))}
 
-        {items.map((i) => {
+        {/* selected tag last, so its label sits on top of any neighbour's */}
+        {[...items].sort((a, b) => (a.tag.id === selected) - (b.tag.id === selected)).map((i) => {
           const sel = selected === i.tag.id;
           const name = t.label(i.tag.id);
           const flip = i.kind === "lost" ? i.side < 0 : i.x > vw - 150; // read away from the receiver / right wall
@@ -420,7 +431,7 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
       {edit && <p className="fp-hint">Drag a receiver to where it really is in the room; it saves when you let go. Or focus one and use the arrow keys (0.1 m per press). Positions are measured from the left wall and the top wall.</p>}
       <ul className="fp-key" aria-label="Map key">
         <li><svg width="12" height="12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" fill="var(--ink)" /></svg>Receiver</li>
-        <li><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" fill="var(--ink)" /></svg>Located (dashed circle = possible error)</li>
+        <li><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" fill="var(--ink)" /></svg>Located (dashed circle = possible error of the selected tag)</li>
         <li><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4" fill="#fff" stroke="var(--ink)" strokeWidth="2" /></svg>Distance only, direction unknown</li>
         <li><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" fill="var(--warn)" /></svg>Zone ambiguous</li>
         <li><svg width="12" height="12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" fill="var(--red)" /></svg>Lost, beside its last receiver (not a position)</li>

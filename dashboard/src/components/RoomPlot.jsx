@@ -115,7 +115,7 @@ export function ReceiverDistances({ t, tag, title = true }) {
             const heard = rd?.fresh;
             return <tr key={r.id} className={tag.zone === r.id && tag.fresh && !tag.zoneUncertain ? "best" : ""}>
               <td>{t.label(r.id)}{tag.zone === r.id && tag.fresh && !tag.zoneUncertain && <em className="best-tag">nearest estimate</em>}</td>
-              <td>{heard ? `${Math.round(rd.rssi)} dBm` : "–"}</td>
+              <td className="nowrap">{heard ? `${Math.round(rd.rssi)} dBm` : "–"}</td>
               <td>{heard ? rd.dist.text : "not heard"}</td>
             </tr>;
           })}

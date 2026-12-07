@@ -163,13 +163,15 @@ export function ReceiversTab({ t, onOpen }) {
                       <td className="nowrap" data-l="From top"><EditNum value={+r.y.toFixed(2)} min={0} onSave={(v) => write(`layout/${r.id}`, { x: r.x, y: v })} ariaLabel="Distance from top wall" /> m</td>
                     </> : (
                       // its spot is only a placeholder: typing one coordinate would save the other one made up
-                      <td colSpan={2} className="muted" data-l="Position">Not placed yet: drag it on the Map first</td>
+                      <td colSpan={2} className="muted" data-l="Position">Not placed yet.{" "}
+                        <button className="link" onClick={() => write(`layout/${r.id}`, { x: +r.x.toFixed(1), y: +r.y.toFixed(1) })}>Start at {r.x.toFixed(1)}, {r.y.toFixed(1)} m and edit</button>
+                      </td>
                     )}
                     <td className="num r" data-l="Tags">{r.heard}</td>
                     <td className="num r" data-l="Wi-Fi">{r.hb.wifiRssi != null ? `${r.hb.wifiRssi} dBm` : "–"}</td>
                     <td className="id" data-l="IP">{r.hb.ip || "–"}</td>
                     <td data-l="Firmware">{r.hb.fw || "–"}</td>
-                    <td>{pairProfiles ? `${pairProfiles} calibrated pairs` : legacy.pts.length ? "Older shared profile" : "Default estimate"}</td>
+                    <td>{pairProfiles ? `${pairProfiles} calibrated pair${pairProfiles > 1 ? "s" : ""}` : legacy.pts.length ? "Older shared profile" : "Default estimate"}</td>
                     <td className="num r" data-l="Last heard">{r.lastSeen ? ago(t.serverNow - r.lastSeen) : "never"}</td>
                     <td><Status ok={r.online}>{r.online ? "Online" : "Offline"}</Status></td>
                     <td><ConfirmButton confirmText="Remove" onConfirm={() => remove(r.id)}>Remove</ConfirmButton></td>
@@ -220,6 +222,7 @@ export function CalibrateTab({ t, defaultRx, defaultTag }) {
   const [tagId, setTagId] = useState(null);
   const [cap, setCap] = useState(null); // {d, start, samples:[], lastTs}
   const [msg, setMsg] = useState(null);
+  const [copyTo, setCopyTo] = useState("");
   const capRef = useRef(null);
   capRef.current = cap;
 
@@ -273,6 +276,22 @@ export function CalibrateTab({ t, defaultRx, defaultTag }) {
   const mode = raw.mode ?? (raw.points ? "table" : legacy.mode ?? "table");
   const progress = cap ? Math.min(1, (t.serverNow - cap.start) / (t.cfg.captureSec * 1000)) : 0;
 
+  // Where this pair's calibration can be copied: other tags at this receiver, this tag at other receivers, or all of either
+  const tagPaths = t.tags.filter((x) => x.id !== tag.id).map((x) => [t.label(x.id), `calibration/${rx.id}/tags/${x.id}`]);
+  const rxPaths = t.receivers.filter((r) => r.id !== rx.id).map((r) => [t.label(r.id), `calibration/${r.id}/tags/${tag.id}`]);
+  const copyTargets = [
+    ...tagPaths.map(([l, p]) => ({ key: p, label: `${l} at ${t.label(rx.id)}`, paths: [p] })),
+    ...rxPaths.map(([l, p]) => ({ key: p, label: `${t.label(tag.id)} at ${l}`, paths: [p] })),
+    ...(tagPaths.length > 1 ? [{ key: "allTags", label: `All other tags at ${t.label(rx.id)}`, paths: tagPaths.map(([, p]) => p) }] : []),
+    ...(rxPaths.length > 1 ? [{ key: "allRx", label: `${t.label(tag.id)} at all other receivers`, paths: rxPaths.map(([, p]) => p) }] : []),
+  ];
+  const target = copyTargets.find((c) => c.key === copyTo);
+  const copyOut = () => {
+    writeMany(Object.fromEntries(target.paths.map((p) => [p, raw])));
+    setMsg({ kind: "ok", text: `Copied this calibration to ${target.label}.` });
+    setCopyTo("");
+  };
+
   const start = (d) => { setMsg(null); setCap({ d, start: t.serverNow, samples: [], lastTs: reading?.ts, measure: typeof reading?.avg === "number" ? "avg" : "rssi" }); };
 
   return (
@@ -281,12 +300,12 @@ export function CalibrateTab({ t, defaultRx, defaultTag }) {
         <div className="cal-pick">
           <label>Receiver
             <select value={rx.id} onChange={(e) => setRxId(e.target.value)} disabled={!!cap}>
-              {t.receivers.map((r) => <option key={r.id} value={r.id}>{t.label(r.id)}</option>)}
+              {t.receivers.map((r) => <option key={r.id} value={r.id}>{t.label(r.id)}{t.calibration[r.id]?.tags?.[tag.id] ? " · calibrated" : ""}</option>)}
             </select>
           </label>
           <label>Asset tag
             <select value={tag.id} onChange={(e) => setTagId(e.target.value)} disabled={!!cap}>
-              {t.tags.map((x) => <option key={x.id} value={x.id}>{t.label(x.id)}</option>)}
+              {t.tags.map((x) => <option key={x.id} value={x.id}>{t.label(x.id)}{t.calibration[rx.id]?.tags?.[x.id] ? " · calibrated" : ""}</option>)}
             </select>
           </label>
           <label>Distance model
@@ -354,6 +373,15 @@ export function CalibrateTab({ t, defaultRx, defaultTag }) {
               Copy this tag’s calibration from {t.label(r.id)}
             </ConfirmButton>
           ))}
+          {Object.keys(raw).length > 0 && copyTargets.length > 0 && (
+            <span className="confirm">
+              <select value={copyTo} onChange={(e) => setCopyTo(e.target.value)} aria-label="Copy this calibration to">
+                <option value="">Copy this calibration to…</option>
+                {copyTargets.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+              </select>
+              {target && <ConfirmButton confirmText={`Overwrite ${target.paths.length > 1 ? `${target.paths.length} pairs` : "it"}`} onConfirm={copyOut}>Copy</ConfirmButton>}
+            </span>
+          )}
           {(raw.points || raw.tx || raw.n || raw.mode) && <ConfirmButton confirmText="Delete calibration" onConfirm={() => write(base, null)}>Reset this tag + receiver calibration</ConfirmButton>}
         </div>
       </Module>

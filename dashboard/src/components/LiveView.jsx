@@ -104,7 +104,7 @@ function Expanded({ t, tag }) {
                   <div><dt>Position confidence</dt><dd>{tag.posLowConfidence ? `Low — fix dropped (residual ${tag.posResidual?.toFixed(1) ?? "–"} m), dot held` : `${tag.posQuality ?? "–"}${tag.posConfidence != null ? ` · ${Math.round(tag.posConfidence * 100)}%` : ""}${tag.posResidual != null ? ` · residual ${tag.posResidual.toFixed(1)} m` : ""}`}</dd></div>
                 )}
                 <div><dt>Updates</dt><dd>{tag.fresh ? `${(recent / 10).toFixed(1)} per s` : "–"}</dd></div>
-                <div><dt>Packets</dt><dd>{tag.fresh ? `${tag.pkts} last scan` : "–"}</dd></div>
+                <div><dt>Packets</dt><dd>{tag.fresh && tag.pkts != null ? `${tag.pkts} last scan` : "–"}</dd></div>
                 <div><dt>Tag ID</dt><dd>{tag.id}</dd></div>
               </dl>
             </>
