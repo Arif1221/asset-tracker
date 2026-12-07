@@ -306,8 +306,12 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
                 <line className="fp-jamb" x1={a[0] - w.n[0] * 5} y1={a[1] - w.n[1] * 5} x2={a[0] + w.n[0] * 5} y2={a[1] + w.n[1] * 5} />
                 <line className="fp-jamb" x1={b[0] - w.n[0] * 5} y1={b[1] - w.n[1] * 5} x2={b[0] + w.n[0] * 5} y2={b[1] + w.n[1] * 5} />
               </>}
-              {f.label && <text className="fp-feat-name" x={mid[0]} y={mid[1] + 4} textAnchor="middle"
+              {/* "Door", "Gate", "Window" add nothing to the symbol: show only own names, or all while editing */}
+              {f.label && (editRoom || f.label !== WALL_NAME[f.type]) && <text className="fp-feat-name" x={mid[0]} y={mid[1] + 4} textAnchor="middle"
                 transform={vertical ? `rotate(-90 ${mid[0]} ${mid[1] + 4})` : undefined}>{f.label}</text>}
+              {editRoom && <text className="fp-len" x={mid[0] + w.n[0] * 22} y={mid[1] + w.n[1] * 16 + 4} textAnchor="middle">{w.len.toFixed(1)} m</text>}
+              {handle(w.P[0], w.P[1], id, "e1", "End: drag along the wall to resize")}
+              {handle(w.P[0] + w.u[0] * w.len, w.P[1] + w.u[1] * w.len, id, "e2", "End: drag along the wall to resize")}
             </g>
           );
         })}
@@ -347,7 +351,8 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
         {polys.map((poly, i) => {
           const c = centroid(poly);
           // keep the zone name on the side of the centroid away from the receiver's own label
-          return c && poly.length > 2 && <text key={`zn${rxs[i].id}`} className="fp-zone-name" x={X(c[0])} y={Y(c[1]) + (rxs[i].y > c[1] ? -10 : 34)} textAnchor="middle">{t.zoneLabel(rxs[i].id)}</text>;
+          // only zones given their own name: the default "Zone <receiver>" just repeats the receiver label beside it
+          return c && poly.length > 2 && t.devices[rxs[i].id]?.zoneLabel && <text key={`zn${rxs[i].id}`} className="fp-zone-name" x={X(c[0])} y={Y(c[1]) + (rxs[i].y > c[1] ? -10 : 34)} textAnchor="middle">{t.zoneLabel(rxs[i].id)}</text>;
         })}
 
         <g clipPath="url(#fp-clip)">

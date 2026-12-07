@@ -58,5 +58,14 @@ assert.deepEqual(snap([1.1, 2.9], [[1, 3]]), [1, 3]);
   assert.equal(wallLoss([1, 0.5], [3, 0.5], geo.walls), 12); // through the concrete
   // a door in the same spot costs wood instead
   assert.equal(wallLoss([1, 2], [3, 2], roomGeometry({ ...fsG, g: { ...fsG.g, type: "door" } }, W, H, box).walls), 4);
+  // resizing by an end: the other end stays, the side it opens into stays
+  const span = (patch) => featureSpan({ ...fsG.g, ...patch.g }, box, W, H, wallSegments(fsG, box, W, H));
+  const e2 = span(dragFeature(fsG, "g", "e2", [2.3, 3.2], [0, 0], W, H, { outline: box }));
+  assert.deepEqual([e2.P, e2.len, e2.n], [[2, 1.5], 1.7, [1, 0]]);
+  const e1 = span(dragFeature(fsG, "g", "e1", [1.9, 0.5], [0, 0], W, H, { outline: box }));
+  assert.deepEqual([e1.P, e1.len, e1.n], [[2, 0.5], 2, [1, 0]]);
+  // never shorter than 20 cm, never past the wall's end
+  assert.equal(span(dragFeature(fsG, "g", "e2", [2, 1.5], [0, 0], W, H, { outline: box })).len, 0.2);
+  assert.equal(span(dragFeature(fsG, "g", "e2", [2, 9], [0, 0], W, H, { outline: box })).len, 2.5);
 }
 console.log("room geometry: ok");

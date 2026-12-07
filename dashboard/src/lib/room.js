@@ -233,6 +233,18 @@ export function dragFeature(features, id, mode, p, d, W, H, { outline = [], newI
         for (const k of [1, 2]) if (sameSpot([o[`x${k}`], o[`y${k}`]], from)) out[oid] = { ...out[oid], [`x${k}`]: to[0], [`y${k}`]: to[1] };
       }
     }
+  } else if (mode === "e1" || mode === "e2") {
+    // door / gate / window end: the other end stays put, the width follows the pointer along the wall
+    const segs = wallSegments(features, outline, W, H);
+    const w = featureSpan(f, outline, W, H, segs);
+    const g = segs[w.seg], L = Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]);
+    const A = w.P, B = [A[0] + w.u[0] * w.len, A[1] + w.u[1] * w.len];
+    const fixed = mode === "e1" ? B : A, dir = mode === "e1" ? -1 : 1;
+    const along = dir * ((p[0] - fixed[0]) * w.u[0] + (p[1] - fixed[1]) * w.u[1]);
+    const len = r1(clamp(along, 0.2, mode === "e1" ? w.at + w.len : L - w.at));
+    // centre nudged 5 cm to the side it opens into, so an inner-wall door keeps its side
+    const c = [fixed[0] + dir * w.u[0] * len / 2 + w.n[0] * 0.05, fixed[1] + dir * w.u[1] * len / 2 + w.n[1] * 0.05];
+    out[id] = { x: Math.round(c[0] * 100) / 100, y: Math.round(c[1] * 100) / 100, len, wall: null, at: null };
   } else {
     // door / gate / window: remember the point; it is drawn on the outer wall nearest to it
     const [x, y] = inBox(p, W, H);

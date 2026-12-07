@@ -53,7 +53,7 @@ export function RoomEditor({ t }) {
       <p className="hint">
         <b>Shape the room:</b> drag a black <b>corner</b> to move it, drag a <b>+</b> on any wall to bend it there (an L, V, U, anything), double-click a corner to remove it.
         Inner walls work the same way: drag their ends, drag their <b>+</b> to bend. Ends snap straight and join when dropped on each other; lengths show on every wall.
-        Drag furniture, doors, windows and gates to move them (they stick to the nearest wall, inner walls too, and open toward the side you drop them on); the small dot on furniture resizes it.
+        Drag furniture, doors, windows and gates to move them (they stick to the nearest wall, inner walls too, and open toward the side you drop them on). Resize furniture by its corner dot and doors, windows and gates by the dots at their ends, or type a size in the list below.
         Keyboard: focus an item or corner, arrow keys move it 0.1 m, Delete removes it.
         Walls weaken the signal by their material and positions allow for it; furniture is drawn only.
       </p>
@@ -67,12 +67,12 @@ export function RoomEditor({ t }) {
       {list.length > 0 && (
         <div className="table-wrap">
           <table className="table stack-sm">
-            <thead><tr><th>Name</th><th>Type</th><th /></tr></thead>
+            <thead><tr><th>Name</th><th>Type and size</th><th /></tr></thead>
             <tbody>
               {list.map(([id, f]) => (
                 <tr key={id}>
                   <td><EditText value={f.label} placeholder="Name" ariaLabel="Name" onSave={(v) => set(id, "label", v || null)} /></td>
-                  <td className="nowrap">
+                  <td>
                     {f.type === "wall" ? (
                       <>{KIND[f.type]}{" "}
                         <select value={f.material || "brick"} aria-label="Material" onChange={(e) => set(id, "material", e.target.value)}>
@@ -84,8 +84,15 @@ export function RoomEditor({ t }) {
                         {Object.entries(WALL_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                       </select>
                     )}
+                    {/* size under the type: a column of its own made the list scroll sideways */}
+                    {f.type === "block" ? <div>
+                      <EditNum value={f.w} step={0.1} min={0.1} onSave={(v) => set(id, "w", v)} ariaLabel="Width" /> ×{" "}
+                      <EditNum value={f.h} step={0.1} min={0.1} onSave={(v) => set(id, "h", v)} ariaLabel="Depth" /> m
+                    </div> : f.type !== "wall" && <div>
+                      <EditNum value={f.len} step={0.1} min={0.2} onSave={(v) => set(id, "len", v)} ariaLabel="Width" /> m wide
+                    </div>}
                   </td>
-                  <td className="r nowrap">
+                  <td className="r">
                     {f.type === "wall" && <button className="btn quiet" onClick={() => bend(f)}>Add bend</button>}{" "}
                     <button className="btn quiet" onClick={() => write(`${base}/${id}`, null)}>Remove</button>
                   </td>

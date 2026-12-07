@@ -195,7 +195,7 @@ input[type="range"] { accent-color: var(--ink); }
 .fp-outline { fill: none; stroke: var(--ink); stroke-width: 2; }
 .fp-grid { stroke: var(--map-grid); stroke-width: 1; }
 .fp-tick { fill: var(--ink-3); font: 400 12px var(--font); }
-.fp-zone { fill-opacity: 0.06; stroke-opacity: 0.35; stroke-width: 1; }
+.fp-zone { fill-opacity: 0.06; stroke-opacity: 0.4; stroke-width: 1; stroke-dasharray: 2 4; } /* dotted: solid lines read as walls */
 .fp-zone-name { fill: var(--ink-3); font: 400 12px var(--font); letter-spacing: 0.06em; text-transform: uppercase; paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
 .fp-heat { fill: var(--red); pointer-events: none; }
 .fp-rx rect { fill: var(--ink); }
