@@ -3,6 +3,7 @@ import { calDistances, DEFAULTS, SETTINGS_META } from "../config";
 import { approx, fitFormula, makeModel, median, pointKey, signalOf } from "../lib/distance";
 import { ago, clock, dateTime } from "../lib/format";
 import { removeTags, write, writeMany } from "../lib/db";
+import { resizeRoom } from "../lib/room";
 import { ReceiverDistances, RoomPlot } from "../components/RoomPlot";
 import { FloorPlan } from "../components/FloorPlan";
 import { ConfirmButton, EditNum, EditText, Module, Status } from "../components/ui";
@@ -139,7 +140,7 @@ export function MapTab({ t, sel, onSelect, onOpen, onNavigate }) {
 export function ReceiversTab({ t, onOpen }) {
   const [rxId, setRxId] = useState(null);
   const active = t.receivers.find((r) => r.id === rxId) || t.receivers.find((r) => r.online) || t.receivers[0];
-  const remove = (id) => writeMany({ [`live/${id}`]: null, [`receivers/${id}`]: null, [`layout/${id}`]: null, [`calibration/${id}`]: null, [`devices/${id}`]: null });
+  const remove = (id) => writeMany({ [`live/${id}`]: null, [`receivers/${id}`]: null, [`layout/${id}`]: null, [`devices/${id}`]: null }); // calibration stays, as when removing a tag
   return (
     <div className="stack">
       <Module title="Receivers" sub="names, positions, health" meta={`${t.receivers.filter((r) => r.online).length} / ${t.receivers.length} online`}>
@@ -233,6 +234,9 @@ export function CalibrateTab({ t, defaultRx, defaultTag }) {
   const fresh = reading && t.serverNow - (reading.ts || 0) < t.cfg.lostSec * 1000;
   const smoothed = rx && tag ? t.smooth[`${rx.id}|${tag.id}`] : null;
 
+  // Say "saved" only once the database has it; a failed write shows its own error at the top of the page
+  const saved = async (done, m) => { setMsg({ kind: "warn", text: "Saving…" }); setMsg((await done) ? m : null); };
+
   // collect raw readings while capturing
   useEffect(() => {
     const c = capRef.current;
@@ -251,12 +255,10 @@ export function CalibrateTab({ t, defaultRx, defaultTag }) {
       const point = { rssi: m, samples: cap.samples.length, at: t.serverNow };
       const pair = t.calibration[rx.id]?.tags?.[tag.id] || {};
       if (cap.measure === (pair.measure || "rssi")) {
-        write(`${base}/points/${pointKey(cap.d)}`, point);
-        setMsg({ kind: "ok", text: `Saved ${m} dBm at ${where} (median of ${cap.samples.length} readings).` });
+        saved(write(`${base}/points/${pointKey(cap.d)}`, point), { kind: "ok", text: `Saved ${m} dBm at ${where} (median of ${cap.samples.length} readings).` });
       } else {
         // Points from the other measure don't mix with this one: park them (not deleted) and start fresh
-        writeMany({ [`${base}/measure`]: cap.measure, [`${base}/points`]: { [pointKey(cap.d)]: point }, [`${base}/pointsOld`]: pair.points || null });
-        setMsg(pair.points
+        saved(writeMany({ [`${base}/measure`]: cap.measure, [`${base}/points`]: { [pointKey(cap.d)]: point }, [`${base}/pointsOld`]: pair.points || null }), pair.points
           ? { kind: "warn", text: `Saved ${m} dBm at ${where}. This receiver measures signal differently since its firmware update, so this pair starts a new calibration: capture the other distances again. Earlier points are kept as a backup (pointsOld).` }
           : { kind: "ok", text: `Saved ${m} dBm at ${where} (median of ${cap.samples.length} readings).` });
       }
@@ -270,7 +272,7 @@ export function CalibrateTab({ t, defaultRx, defaultTag }) {
   const legacy = t.calibration[rx.id] || {};
   const model = t.modelOf(rx.id, tag.id);
   const pairModel = makeModel(raw);
-  const saved = Object.fromEntries(pairModel.pts.map((p) => [p.d, p]));
+  const savedPts = Object.fromEntries(pairModel.pts.map((p) => [p.d, p]));
   const fit = fitFormula(pairModel.pts);
   const est = fresh && smoothed != null ? approx(smoothed, model, t.cfg) : null;
   const mode = raw.mode ?? (raw.points ? "table" : legacy.mode ?? "table");
@@ -287,12 +289,12 @@ export function CalibrateTab({ t, defaultRx, defaultTag }) {
   ];
   const target = copyTargets.find((c) => c.key === copyTo);
   const copyOut = () => {
-    writeMany(Object.fromEntries(target.paths.map((p) => [p, raw])));
-    setMsg({ kind: "ok", text: `Copied this calibration to ${target.label}.` });
+    saved(writeMany(Object.fromEntries(target.paths.map((p) => [p, raw]))), { kind: "ok", text: `Copied this calibration to ${target.label}.` });
     setCopyTo("");
   };
 
-  const start = (d) => { setMsg(null); setCap({ d, start: t.serverNow, samples: [], lastTs: reading?.ts, measure: typeof reading?.avg === "number" ? "avg" : "rssi" }); };
+  const start = (d) => { setRxId(rx.id); setTagId(tag.id); setMsg(null); // pin the pair: the default tag can change mid-capture
+    setCap({ d, start: t.serverNow, samples: [], lastTs: reading?.ts, measure: typeof reading?.avg === "number" ? "avg" : "rssi" }); };
 
   return (
     <div className="pair">
@@ -322,7 +324,7 @@ export function CalibrateTab({ t, defaultRx, defaultTag }) {
           <thead><tr><th>Tag position</th><th>Saved signal</th><th>Readings</th><th>Saved</th><th /></tr></thead>
           <tbody>
             {[...new Set([...calDistances(t.cfg.maxRange), ...pairModel.pts.map((p) => p.d)])].sort((a, b) => a - b).map((d) => {
-              const p = saved[d];
+              const p = savedPts[d];
               const busy = cap?.d === d;
               return (
                 <tr key={d} className={busy ? "busy" : ""}>
@@ -413,8 +415,8 @@ export function SettingsTab({ t }) {
       <table className="table settings">
         <tbody>
           <tr className="group-row"><th colSpan={3}>Room</th></tr>
-          <tr><td>Room width (left to right)</td><td><EditNum value={t.room.W} step={0.1} min={1} onSave={(v) => write("settings/room/w", v)} ariaLabel="Room width" /> <span className="unit">m</span></td><td className="muted">Default 5</td></tr>
-          <tr><td>Room length (top to bottom)</td><td><EditNum value={t.room.H} step={0.1} min={1} onSave={(v) => write("settings/room/h", v)} ariaLabel="Room length" /> <span className="unit">m</span></td><td className="muted">Default 5</td></tr>
+          <tr><td>Room width (left to right)</td><td><EditNum value={t.room.W} step={0.1} min={1} onSave={(v) => writeMany(resizeRoom(t.room, "w", v))} ariaLabel="Room width" /> <span className="unit">m</span></td><td className="muted">Default 5</td></tr>
+          <tr><td>Room length (top to bottom)</td><td><EditNum value={t.room.H} step={0.1} min={1} onSave={(v) => writeMany(resizeRoom(t.room, "h", v))} ariaLabel="Room length" /> <span className="unit">m</span></td><td className="muted">Default 5</td></tr>
           {SETTINGS_META.map((s, i) => [
             (i === 0 || SETTINGS_META[i - 1].group !== s.group) && <tr key={`g-${s.group}`} className="group-row"><th colSpan={3}>{s.group}</th></tr>,
             <tr key={s.key}>

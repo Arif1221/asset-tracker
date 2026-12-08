@@ -1,5 +1,5 @@
 import { initializeApp } from "firebase/app";
-import { getAuth, signInAnonymously } from "firebase/auth";
+import { getAuth, signInWithEmailAndPassword } from "firebase/auth";
 import { getDatabase } from "firebase/database";
 
 // Values come from .env (see .env.example). Web config is not secret,
@@ -19,16 +19,8 @@ export const configError = missing.length ? `Missing in .env: ${missing.join(", 
 const app = configError ? null : initializeApp(firebaseConfig);
 export const db = configError ? null : getDatabase(app);
 
-// Anonymous sign-in: database.rules.json requires auth != null for every read
-// and write, so the dashboard must be signed in before the locked rules are
-// deployed. Enable "Anonymous" under Firebase Console > Authentication >
-// Sign-in method first; until then this fails harmlessly (auth/operation-
-// not-allowed) and the dashboard keeps working against the old test-mode
-// rules. Do NOT deploy database.rules.json before enabling Anonymous auth —
-// every read/write would be denied. Receivers authenticate separately via
-// the optional DB_AUTH token in receiver/secrets.h (see database.rules.json).
-if (app) {
-  signInAnonymously(getAuth(app)).catch((e) => {
-    console.warn("Anonymous sign-in failed (enable it in Firebase Console > Authentication):", e?.code || e);
-  });
-}
+// database.rules.json only lets listed accounts in. The sign-in form (main.jsx) appears when the database
+// refuses a read, so this also works while the old open rules are still live.
+// getAuth restores an earlier sign-in, and the database waits for that before it connects.
+export const auth = configError ? null : getAuth(app);
+export const signIn = (email, password) => signInWithEmailAndPassword(auth, email, password);

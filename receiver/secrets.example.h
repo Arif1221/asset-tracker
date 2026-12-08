@@ -6,8 +6,8 @@ const char* WIFI_PASS = "your-wifi-password";
 const char* DB_URL    = "https://your-project-default-rtdb.your-region.firebasedatabase.app";
 // Optional: Firebase database secret (legacy credential) or a per-device auth
 // token, sent as ?auth= on every REST request. Leave "" for the old no-token
-// behaviour. Only set this once database.rules.json is deployed — before that
-// the database is in test mode and the token adds nothing. WARNING: a database
+// behaviour. Set it BEFORE deploying database.rules.json, or the receivers are
+// locked out (see database.rules.NOTES.md). WARNING: a database
 // secret bypasses security rules entirely and gives full read/write access;
 // anyone who reads it off a receiver (USB cable) owns the database. Rotate it
 // if it leaks, and treat per-device auth (custom tokens) as the follow-up.

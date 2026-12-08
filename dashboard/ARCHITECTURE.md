@@ -62,7 +62,7 @@ Keep receivers **thin** (report max RSSI per second) and do all interpretation *
 
 ## Action items
 1. [ ] Lock database rules before the demo (test mode is open to anyone with the URL).
-2. [ ] Replace `setInsecure()` in firmware with the Google root certificate.
+2. [x] Replace `setInsecure()` in firmware with certificate checks (firmware 1.4, not yet flashed).
 3. [ ] Decide with the client whether option C (persistent history, alerts) is needed.
 
 ## Addendum: zone map and settings (2026-11-23)

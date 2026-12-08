@@ -1,14 +1,12 @@
 // Self-check for signal → distance: node src/lib/distance.test.mjs
 import assert from "node:assert/strict";
-import { approx, makeModel, signalOf, trimmedMean } from "./distance.js";
+import { approx, makeModel, median, signalOf } from "./distance.js";
 
 const cfg = { maxRange: 10, nearM: 0.3, spreadDb: 8 };
 const near = (a, b) => Math.abs(a - b) < 0.01;
 
-// three readings with one dropout: the dropout must not drag the average (it's the median)
-assert.equal(trimmedMean([-73, -74, -95]), -74);
-// eight readings: top and bottom two dropped
-assert.equal(trimmedMean([-70, -71, -72, -73, -74, -75, -90, -50]), -72.5);
+assert.equal(median([-70, -95, -71]), -71);
+assert.equal(median([]), null);
 
 // between two saved points: straight line between them
 const m = makeModel({ points: { m1: -60, m2: -70, m4: -76 } });

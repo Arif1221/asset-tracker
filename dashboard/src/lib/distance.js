@@ -6,16 +6,6 @@ export const median = (a) => {
   return s[Math.floor(s.length / 2)];
 };
 
-// Mean after dropping the top and bottom quarter: as robust to BLE fades as a median,
-// but it moves in fractions of a dB instead of jumping a whole step at a time
-export const trimmedMean = (a) => {
-  if (!a.length) return null;
-  const s = [...a].sort((x, y) => x - y);
-  const k = s.length >= 3 ? Math.max(1, Math.floor(s.length / 4)) : 0; // 3 readings: the median
-  const kept = s.slice(k, s.length - k);
-  return kept.reduce((x, y) => x + y, 0) / kept.length;
-};
-
 // Which number from a live reading a pair's calibration was captured with. Receiver firmware 1.2+
 // also sends `avg` (mean of the second's packets); a pair uses it once it's recalibrated on that firmware.
 export const signalOf = (r, measure) => (measure === "avg" && typeof r?.avg === "number" ? r.avg : r?.rssi);

@@ -1,5 +1,5 @@
-import { write } from "../lib/db";
-import { MATERIALS, SHAPES, WALL_TYPES, outlineToDb, shape } from "../lib/room";
+import { write, writeMany } from "../lib/db";
+import { MATERIALS, SHAPES, WALL_TYPES, outlineToDb, resizeRoom, shape } from "../lib/room";
 import { EditNum, EditText } from "./ui";
 
 // Typical sizes (m); resize on the map. Drawn only: furniture doesn't change the estimate.
@@ -60,8 +60,8 @@ export function RoomEditor({ t }) {
 
       <div className="fp-edit-size">
         <b>Map area</b>
-        <label>Width <EditNum value={W} step={0.1} min={1} onSave={(v) => write("settings/room/w", v)} ariaLabel="Map width" /> m</label>
-        <label>Length <EditNum value={H} step={0.1} min={1} onSave={(v) => write("settings/room/h", v)} ariaLabel="Map length" /> m</label>
+        <label>Width <EditNum value={W} step={0.1} min={1} onSave={(v) => writeMany(resizeRoom(t.room, "w", v))} ariaLabel="Map width" /> m</label>
+        <label>Length <EditNum value={H} step={0.1} min={1} onSave={(v) => writeMany(resizeRoom(t.room, "h", v))} ariaLabel="Map length" /> m</label>
       </div>
 
       {list.length > 0 && (

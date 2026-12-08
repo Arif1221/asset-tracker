@@ -3,26 +3,29 @@ import { ref, onValue, set, update } from "firebase/database";
 import { db } from "../firebase";
 
 // Subscribe to a Realtime Database path; returns its value (or the fallback when empty)
-// The error callback matters: with locked rules (database.rules.json) a denied
-// read used to fail silently and the dashboard just showed nothing. Now it
-// logs the reason — usually Anonymous auth not enabled yet, or the rules
-// deployed before auth was set up.
+// A refused read is thrown while rendering: main.jsx catches it and shows the sign-in form.
 export function useDb(path, fallback = {}) {
   const [val, setVal] = useState(fallback);
-  useEffect(
-    () =>
-      onValue(
-        ref(db, path),
-        (s) => setVal(s.val() ?? fallback),
-        (e) => console.warn(`Firebase read denied at /${path} (${e?.code || e}). Check Authentication > Anonymous is enabled and database.rules.json is deployed.`)
-      ),
-    [path]
-  );
+  const [err, setErr] = useState(null);
+  useEffect(() => onValue(ref(db, path), (s) => setVal(s.val() ?? fallback), setErr), [path]);
+  if (err) throw err;
   return val;
 }
 
-export const write = (path, value) => set(ref(db, path), value);
-export const writeMany = (updates) => update(ref(db), updates); // multi-path atomic update
+// Writes resolve to true once the database has the value, or false when it was refused.
+// App.jsx listens for "write-failed" and tells the user, so callers needn't.
+const tell = async (send) => {
+  try {
+    await send();
+    return true;
+  } catch (e) {
+    console.error("Write failed:", e);
+    window.dispatchEvent(new CustomEvent("write-failed", { detail: e?.code || String(e) }));
+    return false;
+  }
+};
+export const write = (path, value) => tell(() => set(ref(db, path), value));
+export const writeMany = (updates) => tell(() => update(ref(db), updates)); // multi-path atomic update
 
 // Forget tags: their names and every receiver's live reading. Calibration stays, so a tag that comes back keeps it.
 export const removeTags = (rxIds, tagIds) =>

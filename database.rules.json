@@ -1,1 +1,33 @@
-{"rules":{".read":"auth != null",".write":"auth != null","devices":{"$id":{".validate":"!newData.hasChild('label') || newData.child('label').isString()"}},"layout":{"$rx":{".validate":"newData.hasChildren(['x', 'y']) && newData.child('x').isNumber() && newData.child('y').isNumber()"}},"live":{"$rx":{"$tag":{".validate":"newData.hasChildren(['rssi', 'ts']) && newData.child('rssi').isNumber() && newData.child('rssi').val() >= -120 && newData.child('rssi').val() <= 0"}}},"receivers":{"$rx":{".validate":"newData.hasChildren(['lastSeen', 'fw']) && newData.child('lastSeen').isNumber() && newData.child('fw').isString()"}},"settings":{"room":{".validate":"!newData.hasChild('w') || newData.child('w').isNumber()"}}}}
+{
+  "rules": {
+    ".read": "auth != null && root.child('admins').child(auth.uid).val() === true",
+    ".write": "auth != null && root.child('admins').child(auth.uid).val() === true",
+    "devices": {
+      "$id": {
+        ".validate": "!newData.hasChild('label') || newData.child('label').isString()"
+      }
+    },
+    "layout": {
+      "$rx": {
+        ".validate": "newData.hasChildren(['x', 'y']) && newData.child('x').isNumber() && newData.child('y').isNumber()"
+      }
+    },
+    "live": {
+      "$rx": {
+        "$tag": {
+          ".validate": "newData.hasChildren(['rssi', 'ts']) && newData.child('rssi').isNumber() && newData.child('rssi').val() >= -120 && newData.child('rssi').val() <= 0"
+        }
+      }
+    },
+    "receivers": {
+      "$rx": {
+        ".validate": "newData.hasChildren(['lastSeen', 'fw']) && newData.child('lastSeen').isNumber() && newData.child('fw').isString()"
+      }
+    },
+    "settings": {
+      "room": {
+        ".validate": "!newData.hasChild('w') || newData.child('w').isNumber()"
+      }
+    }
+  }
+}

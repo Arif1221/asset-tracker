@@ -65,7 +65,6 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
   const lastDown = useRef({ i: -1, at: 0 });
   const [show, setShow] = useState("all"); // which tags the map draws: all | selected | pick
   const [picked, setPicked] = useState([]);
-  const wrapRef = useRef(null);
   const [full, setFull] = useState(false);
   // Full screen = the map covers the window (works in every browser); real browser full screen is a bonus where allowed
   useEffect(() => {
@@ -228,7 +227,7 @@ export function FloorPlan({ t, selected, onSelect, onPlace }) {
   const ticksY = Array.from({ length: Math.floor(H / step) + 1 }, (_, i) => i * step);
 
   return (
-    <div className={`fp-wrap${full ? " full" : ""}`} ref={wrapRef}>
+    <div className={`fp-wrap${full ? " full" : ""}`}>
       {placeholders > 0 && (
         <div className="fp-warn">
           <p>{placeholders === rxs.length ? "No receiver has a saved position" : `${placeholders} receiver${placeholders > 1 ? "s have" : " has"} no saved position`}. The dashed squares are placeholders, so tags can’t get a position or direction yet.</p>

@@ -1,8 +1,6 @@
 // Signal + position filtering for the asset tracker.
 // Pure functions / small classes, no React, no Firebase — all unit-tested in
-// filter.test.mjs. Nothing here throws away raw data: the Kalman filters sit
-// on top of the raw RSSI readings, which useTracker keeps in rawRef for
-// offline tuning (see useTracker.js).
+// filter.test.mjs.
 //
 // Why filtering matters: one BLE RSSI sample can be off 8-10 dB from multipath
 // or a body stepping into the path, which is roughly a 2x range error. A
@@ -25,7 +23,6 @@ export class RssiKalman {
     this.p = p0; // estimate variance
     this.rejected = 0; // samples discarded as outliers
     this.streak = 0; // outliers in a row
-    this.accepted = 0;
   }
   // Returns the filtered value, or the previous filtered value when the sample
   // is rejected as an outlier (>2 sigma from the prediction). The first
@@ -36,7 +33,6 @@ export class RssiKalman {
     if (!Number.isFinite(z)) return this.x;
     if (this.x === null) {
       this.x = z;
-      this.accepted++;
       return this.x;
     }
     const pPred = this.p + this.q;
@@ -53,25 +49,9 @@ export class RssiKalman {
     const k = pPred / (pPred + this.r);
     this.x = this.x + k * (z - this.x);
     this.p = (1 - k) * pPred;
-    this.accepted++;
     return this.x;
   }
-  reset() {
-    this.x = null;
-    this.p = 25;
-    this.rejected = 0;
-    this.accepted = 0;
-  }
 }
-
-// Median of the last few filtered values: kills single-sample spikes that the
-// Kalman let through. Window of 3 is the median; larger windows lag more.
-export const medianFilter = (values) => {
-  const v = values.filter((x) => Number.isFinite(x));
-  if (!v.length) return null;
-  const s = [...v].sort((a, b) => a - b);
-  return s[Math.floor(s.length / 2)];
-};
 
 // ---- Position: constant-velocity Kalman tracker on (x, y) ----
 // Assets walk, they don't teleport. State [x, y, vx, vy]; a fix that implies
@@ -92,7 +72,6 @@ export class PositionTracker {
     this.p = P0.slice();
     this.rejected = 0;
     this.streak = 0; // gated fixes in a row
-    this.updates = 0;
   }
   get pos() {
     return { x: this.x, y: this.y };
@@ -161,7 +140,6 @@ export class PositionTracker {
       const j = idx % 4;
       return v - K[i][0] * Pp[j] - K[i][1] * Pp[4 + j];
     });
-    this.updates++;
     return this.pos;
   }
 }

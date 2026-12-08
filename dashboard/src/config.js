@@ -2,7 +2,7 @@
 export const DEFAULTS = {
   maxRange: 4,       // radar range (m); beyond this a tag shows as "far"
   nearM: 0.3,        // below this a tag shows as "very near"
-  smoothN: 3,        // trimmed mean of the last N readings (receivers report about every 1.3 s)
+  smoothN: 3,        // median of the last N filtered readings (receivers report about every 1.3 s)
   spreadDb: 8,       // ± dB used for the "likely" distance range
   lostSec: 6,        // tag lost if no reading for N s; tolerates brief BLE scan gaps
   rxOfflineSec: 15,  // receiver offline if silent for N s
@@ -30,7 +30,7 @@ export const SETTINGS_META = [
   { group: "Tracking", key: "lostSec", name: "Mark tag lost after", unit: "s", step: 1, min: 1 },
   { group: "Tracking", key: "rxOfflineSec", name: "Mark receiver offline after", unit: "s", step: 1, min: 5 },
   { group: "Tracking", key: "historySec", name: "History window", unit: "s", step: 30, min: 60 },
-  { group: "Tracking", key: "captureSec", name: "Calibration capture time", unit: "s", step: 1, min: 2 },
+  { group: "Tracking", key: "captureSec", name: "Calibration capture time", unit: "s", step: 1, min: 5 },
   { group: "Zone choice", key: "tieAbsM", name: "Tie margin (distance)", unit: "m", step: 0.1, min: 0 },
   { group: "Zone choice", key: "tiePct", name: "Tie margin (percent of distance)", unit: "%", step: 5, min: 0 },
   { group: "Map and position", key: "posStillM", name: "Hold still within", unit: "m", step: 0.05, min: 0 },

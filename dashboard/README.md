@@ -7,6 +7,7 @@ React + Vite + Firebase Realtime Database dashboard for the BLE asset tracker.
 2. Copy `.env.example` to `.env` and fill in all five values
    (Firebase console → Project settings → Your apps → Web).
 3. `npm run dev` → open the printed URL (usually http://localhost:5173).
+4. Once the locked rules are deployed it asks you to sign in: see `../database.rules.NOTES.md`.
 
 ## Deploy (Vercel)
 Import the repo in Vercel, add the same `VITE_FB_*` variables under Environment Variables, deploy.
@@ -31,10 +32,8 @@ Import the repo in Vercel, add the same `VITE_FB_*` variables under Environment 
 
 ## Self-checks
 
-Run from `dashboard/` after changing the tracking math (no install needed):
+Run from `dashboard/` after changing the tracking math (no install needed, Node 22.15 or newer):
 
 ```
-node src/lib/distance.test.mjs
-node src/lib/position.test.mjs
-node src/lib/room.test.mjs
+npm test
 ```

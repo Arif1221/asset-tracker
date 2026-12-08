@@ -1,6 +1,6 @@
 // Self-check for room geometry: node src/lib/room.test.mjs
 import assert from "node:assert/strict";
-import { wallSpan, doorSwing, clampBox, gridStep, roomGeometry, wallLoss, dragFeature, roomOutline, shape, inPolygon, featureSpan, dragOutline, removeCorner, snap, wallSegments } from "./room.js";
+import { wallSpan, doorSwing, clampBox, gridStep, roomGeometry, wallLoss, dragFeature, roomOutline, shape, inPolygon, featureSpan, dragOutline, removeCorner, resizeRoom, snap, wallSegments } from "./room.js";
 
 const W = 5, H = 4;
 // clamped to the wall: a 2 m door at 4.5 m on a 5 m wall slides back to 3 m
@@ -36,6 +36,10 @@ assert.equal(wallLoss([2, 1], [4, 3], gl.walls), 16);
 // a door remembers a point and sits on the nearest outer wall, opening into the room
 const sp = featureSpan({ type: "door", x: 3.5, y: 2.1, len: 1 }, L, W, H); // near the inner horizontal edge of the L
 assert.deepEqual([sp.P, sp.u, sp.n], [[3, 2], [1, 0], [0, 1]]);
+
+// a wider room: the far wall's corners follow, the L's measured inner corner stays; no drawn shape = size only
+assert.deepEqual(resizeRoom({ W, H, drawn: L.map(([x, y]) => ({ x, y })) }, "w", 8), { "settings/room/w": 8, "settings/room/outline/3/x": 8, "settings/room/outline/4/x": 8 });
+assert.deepEqual(resizeRoom({ W, H }, "h", 6), { "settings/room/h": 6 });
 
 // bending the outline: drag a "+" to add a corner, drag a corner to move it, snapping to straight lines
 const box = shape("Rectangle", W, H);

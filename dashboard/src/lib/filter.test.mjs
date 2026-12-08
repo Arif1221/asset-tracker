@@ -1,6 +1,6 @@
 // Self-check for filters: node src/lib/filter.test.mjs
 import assert from "node:assert/strict";
-import { RssiKalman, medianFilter, PositionTracker, confidenceFromErr } from "./filter.js";
+import { RssiKalman, PositionTracker, confidenceFromErr } from "./filter.js";
 
 // RSSI Kalman: steady signal converges to it, a single deep fade is rejected
 const k = new RssiKalman();
@@ -18,9 +18,6 @@ for (let i = 0; i < 10; i++) km.update(-60);
 let last;
 for (let i = 0; i < 6; i++) last = km.update(-75);
 assert.ok(Math.abs(last - -75) < 1, `kalman should follow a step to -75, got ${last}`);
-
-assert.equal(medianFilter([-70, -95, -71]), -71);
-assert.equal(medianFilter([]), null);
 
 // Position tracker: follows a walking tag, rejects a teleport
 const t = new PositionTracker(0, 0);

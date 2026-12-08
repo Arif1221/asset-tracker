@@ -22,6 +22,12 @@ export default function App() {
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
+  const [writeError, setWriteError] = useState(null);
+  useEffect(() => {
+    const on = (e) => setWriteError(e.detail);
+    window.addEventListener("write-failed", on);
+    return () => window.removeEventListener("write-failed", on);
+  }, []);
   const setTab = (x) => { setTabState(x); window.history.replaceState(null, "", `#${slug(x)}`); };
 
   const autoTag = t.tags.find((x) => x.fresh) || t.tags[0];
@@ -68,6 +74,7 @@ export default function App() {
         <span className="crumb">Estimates from BLE signal strength · updates about every second</span>
       </nav>
 
+      {writeError && <p className="note warn" role="alert">Your last change was not saved ({writeError}). <button className="link" onClick={() => setWriteError(null)}>Dismiss</button></p>}
       <main className="main">
         {tab === "Map" && <MapTab t={t} sel={sel} onSelect={select} onOpen={open} onNavigate={setTab} />}
         {tab === "Assets" && <LiveView t={t} selected={sel?.id ?? null} onSelect={select} />}

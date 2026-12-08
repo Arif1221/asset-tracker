@@ -13,10 +13,8 @@
 //      (use your own DB_URL host from secrets.h)
 //   2. Copy the LAST certificate in the chain (the root CA) — the block from
 //      -----BEGIN CERTIFICATE----- to -----END CERTIFICATE-----.
-//   3. Paste it below as ROOT_CA, replacing the placeholder, then in
-//      receiver.ino replace the setCACertBundle line with:
-//        tls.setCACert(ROOT_CA);
-//      and add #include "root_ca.h" at the top.
+//   3. Paste it below as ROOT_CA, and delete the #error line. Nothing to edit
+//      in receiver.ino: it uses root_ca.h whenever that file exists.
 //
 // WHICH ROOT TO EXPECT: Firebase Realtime Database chains to Google Trust
 // Services roots (GTS Root R1 / R4), cross-signed by the GlobalSign Root CA —

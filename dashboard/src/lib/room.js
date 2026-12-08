@@ -5,7 +5,6 @@
    All values in metres; `at` runs from the wall's left end (top/bottom) or top end (left/right). */
 
 export const WALL_TYPES = { door: "Door", opening: "Gate / opening", window: "Window" };
-export const WALLS = { top: "Top", right: "Right", bottom: "Bottom", left: "Left" };
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Number(v) || 0));
 
@@ -70,6 +69,15 @@ export function roomOutline(raw, W, H) {
   return pts.length >= 3 ? pts : [[0, 0], [W, 0], [W, H], [0, H]];
 }
 export const outlineToDb = (pts) => pts.map(([x, y]) => ({ x, y }));
+
+// Database changes for a new room width or length (key "w" / "h"). Corners of a drawn room that sit on
+// the far wall move with it; the others are measured positions and stay. drawn = the outline as stored.
+export function resizeRoom({ W, H, drawn }, key, v) {
+  const [axis, old] = key === "w" ? ["x", W] : ["y", H];
+  const out = { [`settings/room/${key}`]: v };
+  for (const [i, p] of Object.entries(drawn || {})) if (Math.abs(p?.[axis] - old) < 1e-6) out[`settings/room/outline/${i}/${axis}`] = v;
+  return out;
+}
 
 // Starting shapes; bend them from there
 export const SHAPES = {

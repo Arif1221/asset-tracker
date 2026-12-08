@@ -30,8 +30,8 @@ function Filters({ t, f, setF }) {
       </div>
 
       <label className="side-label" htmlFor="dist">Within distance</label>
-      <input id="dist" type="range" min={0.5} max={max + 0.5} step={0.5} value={f.within}
-        onChange={(e) => setF({ ...f, within: +e.target.value })} className="slider" />
+      <input id="dist" type="range" min={0.5} max={max + 0.5} step={0.5} value={Math.min(f.within, max + 0.5)}
+        onChange={(e) => setF({ ...f, within: +e.target.value > max ? Infinity : +e.target.value })} className="slider" />
       <div className="slider-scale"><span>0.5 m</span><b>{f.within > max ? "Any distance" : `≤ ${f.within} m`}</b><span>{max} m+</span></div>
 
       {zones.length > 0 && (
@@ -142,7 +142,7 @@ function Expanded({ t, tag }) {
 
 /* Live tab: filters + tag rows, selected row expands */
 export default function LiveView({ t, selected, onSelect }) {
-  const [f, setF] = useState({ q: "", status: "all", within: t.cfg.maxRange + 0.5, hiddenZones: [], unnamedOnly: false });
+  const [f, setF] = useState({ q: "", status: "all", within: Infinity, hiddenZones: [], unnamedOnly: false });
   const shown = t.tags.filter((x) =>
     (f.status === "all" || (f.status === "tracking" ? x.fresh : !x.fresh)) &&
     `${t.label(x.id)} ${x.id}`.toLowerCase().includes(f.q.toLowerCase()) &&

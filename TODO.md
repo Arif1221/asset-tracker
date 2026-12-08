@@ -1,7 +1,7 @@
 # TODO
 
 Open work, most useful first. Items marked [x] were fixed in code in the
-30 Nov 2026 fix pass (see FIX-REPORT.md) — but several still need BX on
+30 Nov 2026 fix pass — but several still need BX on
 hardware or in the Firebase Console before they are truly done.
 
 ## Hardware and firmware — BX ONLY
@@ -18,17 +18,17 @@ hardware or in the Firebase Console before they are truly done.
 - [ ] **Fourth receiver (physical).** With three receivers, some spots in the 8 × 5 m room fit two positions almost equally. A receiver in the lower-right or the middle removes that. The code already supports any number of receivers ≥ 3 — no code change is needed to add one, just place it, save its position, and calibrate its pairs.
 
 ## Security (before the field or a public repo)
-- [x] **Firebase rules file created** (`database.rules.json` + `database.rules.NOTES.md`): auth-required reads/writes plus shape checks. **NOT DEPLOYED and NOT LIVE** — deploying is a BX console step, in this order: (1) enable Anonymous auth in Firebase Console, (2) deploy the rules, (3) set DB_AUTH in receivers and flash 1.4. Deploying the rules before step 1 denies everything.
+- [ ] **Deploy the Firebase rules.** `database.rules.json` lets in only accounts listed under `admins`, plus shape checks. **NOT DEPLOYED and NOT LIVE** — a BX console step, in this order: (1) create the dashboard account and list it under `admins`, (2) set `DB_AUTH` on the receivers and flash 1.4, (3) deploy the rules. Steps in `database.rules.NOTES.md`.
 - [x] **Receivers no longer skip TLS checks.** `tls.setInsecure()` is gone; firmware 1.4 verifies against the ESP-IDF certificate bundle (`tls.setCACertBundle(...)`). **Still needs a BX device test** on first flash — watch Serial for PATCH codes; a handshake failure shows as negative codes. Fallback (single-root pinning) is documented in `receiver/root_ca.example.h`. Do not re-add `setInsecure()`.
 - [ ] **Per-device receiver auth (follow-up).** Receivers using a DB_AUTH database secret bypass the rules (admin credential). Move them to per-device custom tokens, then restrict `live`/`receivers` writes to `auth.uid === $rx`. See `database.rules.NOTES.md`.
 
 ## Code — fixed 30 Nov 2026
 - [x] **Tag TX power in code:** `NimBLEDevice::setPower(9)` added to `tag/tag.ino` (reflash still needed — see above).
-- [x] **Filtering:** per-pair 1-D Kalman on raw RSSI with >2σ outlier rejection (`dashboard/src/lib/filter.js`), median over the last N filtered values, constant-velocity Kalman tracker on (x, y) with a 2 m/s max-speed model, and a residual gate (`posRejectM`, default 1.5 m) that drops bad fixes instead of jumping the dot. Raw RSSI is kept (`rawRssiByPair`, per-read `rawRssi`, history `rawRssi`) for offline tuning. New settings: `posRejectM`, `maxSpeedMs`, `kalmanQ`, `kalmanR`.
+- [x] **Filtering:** per-pair 1-D Kalman on raw RSSI with >2σ outlier rejection (`dashboard/src/lib/filter.js`), median over the last N filtered values, constant-velocity Kalman tracker on (x, y) with a 2 m/s max-speed model, and a residual gate (`posRejectM`, default 1.5 m) that drops bad fixes instead of jumping the dot. New settings: `posRejectM`, `maxSpeedMs`, `kalmanQ`, `kalmanR`.
 - [x] **Fix confidence:** `solvePosition` now returns `residual`, `confidence` (0–1) and `quality` (high/medium/low) on every fix; shown in LiveView tag details, and low-confidence fixes are flagged.
 - [x] **whyNoPosition fixed:** a weakly-heard ("far") receiver now counts toward the geometry (2 distances + 1 far hint can place a tag), and collinearity is judged on all constraining receivers.
 - [x] **Zone-switch self-check:** the 3-scan rule is extracted to `dashboard/src/lib/zone.js` with tests; a challenger pending longer than 30 s without a new scan resets its count, so a tag can't get stuck "settling" forever.
-- [x] **Tests + build:** `npm test` runs all five test files (distance, position, room, filter, zone); `npm run build` passes.
+- [x] **Tests + build:** `npm test` runs all six test files (distance, position, room, filter, zone, tracking flow); `npm run build` passes.
 - [ ] The Impeccable design tooling reports setup issues: run `/impeccable doctor`.
 
 ## Repo

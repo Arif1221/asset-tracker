@@ -161,6 +161,7 @@ export function whyNoPosition(tag, receivers, label, room) {
     area = Math.max(area, Math.abs((pts[i].x - pts[0].x) * (pts[j].y - pts[0].y) - (pts[i].y - pts[0].y) * (pts[j].x - pts[0].x)) / 2);
   }
   if (area < 0.05) return "The receivers are in a straight line, so the side can't be told. Move one off the line.";
+  if (tag.posResidual != null) return `The receivers' distances don't agree (off by ${tag.posResidual.toFixed(1)} m), so no spot fits. Something may be blocking the signal, or a pair needs calibrating again.`;
   const rw = room?.W ?? room?.w;
   const rh = room?.H ?? room?.h;
   return room ? `The estimate falls outside the ${rw} × ${rh} m room. Check the room size and receiver positions.` : "The estimate falls outside the room.";
