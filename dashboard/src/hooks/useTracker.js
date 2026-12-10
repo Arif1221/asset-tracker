@@ -77,14 +77,16 @@ export function useTracker() {
     for (const [rx, tagMap] of Object.entries(live)) {
       for (const [tag, r] of Object.entries(tagMap || {})) {
         const k = `${rx}|${tag}`;
+        const measure = measureOf(rx, tag);
         let f = filterRef.current[k];
-        // After a gap the old signal says nothing about where the tag is now: start again
-        if (!f || r.ts - f.ts > lostMs) f = filterRef.current[k] = { ts: null, kalman: new RssiKalman(), values: [] };
+        // After a gap the old signal says nothing about where the tag is now, and after a switch
+        // between strongest-packet and average the old level is a few dB off: start again
+        if (!f || r.ts - f.ts > lostMs || f.measure !== measure) f = filterRef.current[k] = { ts: null, measure, kalman: new RssiKalman(), values: [] };
         if (f.ts !== r.ts) {
           f.ts = r.ts;
           f.kalman.q = cfg.kalmanQ;
           f.kalman.r = cfg.kalmanR;
-          const v = f.kalman.update(signalOf(r, measureOf(rx, tag)));
+          const v = f.kalman.update(signalOf(r, measure));
           if (Number.isFinite(v)) f.values = [...f.values, v].slice(-smoothN);
         }
         out[k] = median(f.values);
