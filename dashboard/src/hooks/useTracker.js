@@ -124,6 +124,7 @@ export function useTracker() {
   // letting one noisy scan throw the dot across the room. The dot is only held for
   // lostSec of new readings without a good fix (see `at`): after that it is gone, not "still there".
   const posRef = useRef({});
+  const fixRef = useRef({}); // tag -> { sig, fix }: the last solve and the readings it used
   const smoothPos = (id, fix, sig, at) => { // at = time of the tag's newest reading
     const prev = posRef.current[id];
     if (!fix) return prev?.pos ?? null; // keep the old track so a short gap doesn't make the dot jump on return
@@ -185,8 +186,14 @@ export function useTracker() {
         .sort((a, b) => b.rssi - a.rssi);
       const at = newest[tag.id];
       if (at - posRef.current[tag.id]?.at > lostMs) delete posRef.current[tag.id];
-      const fix = tag.fresh ? solvePosition(tag.reads, rxPos, cfg.maxRange, { w: W, h: H, ...geo }, cfg.nearM, posRef.current[tag.id]?.pos) : null;
-      tag.pos = smoothPos(tag.id, fix, tag.reads.filter((r) => r.fresh).map((r) => `${r.rx}:${r.ts}`).join("|"), at);
+      const sig = tag.reads.filter((r) => r.fresh).map((r) => `${r.rx}:${r.ts}`).join("|");
+      // The clock ticks twice a second but readings change about once: only solve on a new scan
+      const cached = fixRef.current[tag.id];
+      const fix = !tag.fresh ? null
+        : cached?.sig === sig ? cached.fix
+        : solvePosition(tag.reads, rxPos, cfg.maxRange, { w: W, h: H, ...geo }, cfg.nearM, posRef.current[tag.id]?.pos);
+      fixRef.current[tag.id] = tag.fresh ? { sig, fix } : null;
+      tag.pos = smoothPos(tag.id, fix, sig, at);
       // Fix quality: residual/confidence from the solver, and whether this
       // scan's fix was dropped for a bad residual (dot held at last good spot).
       tag.posResidual = fix?.err ?? null;
