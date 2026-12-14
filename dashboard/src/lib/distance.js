@@ -50,11 +50,14 @@ export function makeModel(raw) {
   const n = raw?.n ?? DEFAULT_CAL.n;
   const wantTable = (raw?.mode ?? "table") === "table";
 
-  if (wantTable && pts.length >= 2) {
+  // A 0 m point weaker than the next one is the antennas detuning each other when touching, not distance:
+  // left in, the running minimum below would drag every farther point down to it and pin the table at 0 m.
+  const tbl = pts.length > 1 && pts[0].d === 0 && pts[0].r <= pts[1].r ? pts.slice(1) : pts;
+  if (wantTable && tbl.length >= 2) {
     let min = Infinity;
-    const bad = [];
-    const mono = pts.map((p, i) => {
-      if (i > 0 && p.r >= min) bad.push(`${pts[i - 1].d}–${p.d} m`);
+    const bad = pts !== tbl ? [`0–${tbl[0].d} m`] : [];
+    const mono = tbl.map((p, i) => {
+      if (i > 0 && p.r >= min) bad.push(`${tbl[i - 1].d}–${p.d} m`);
       min = Math.min(min, p.r);
       return { d: p.d, r: min };
     });

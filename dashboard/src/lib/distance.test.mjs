@@ -27,3 +27,8 @@ assert.equal(signalOf({ rssi: -70, avg: -74.2 }, "avg"), -74.2);
 assert.equal(signalOf({ rssi: -70, avg: -74.2 }, "rssi"), -70);
 assert.equal(signalOf({ rssi: -70 }, "avg"), -70); // old firmware: no avg yet
 console.log("distance model: ok");
+
+// a 0 m point weaker than 0.5 m (antennas touching) must not pin the whole table at 0 m
+const touch = makeModel({ points: { m0: -62, m0_5: -50, m1: -56, m2: -63 } });
+assert.ok(touch.toM(-58) > 1 && touch.toM(-58) < 2, touch.toM(-58));
+assert.ok(touch.bad.includes("0–0.5 m"), touch.bad);

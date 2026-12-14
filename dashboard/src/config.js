@@ -51,4 +51,4 @@ export const DEFAULT_CAL = { tx: -50.5, n: 5.76 };
 // Calibration capture positions (0 = touching the receiver)
 // Every whole metre up to the radar range, so a bigger room can be calibrated as far as it reaches
 export const calDistances = (maxRange) =>
-  [0, 0.5, ...Array.from({ length: Math.max(1, Math.ceil(maxRange)) }, (_, i) => i + 1)];
+  [0.5, ...Array.from({ length: Math.max(1, Math.ceil(maxRange)) }, (_, i) => i + 1)];
