@@ -32,3 +32,7 @@ console.log("distance model: ok");
 const touch = makeModel({ points: { m0: -62, m0_5: -50, m1: -56, m2: -63 } });
 assert.ok(touch.toM(-58) > 1 && touch.toM(-58) < 2, touch.toM(-58));
 assert.ok(touch.bad.includes("0–0.5 m"), touch.bad);
+
+// formula mode with no saved tx/n uses the pair's own best fit, not the generic default
+const own = makeModel({ mode: "formula", points: { m1: -55, m2: -61, m4: -67 } });
+assert.ok(near(own.toM(-61), 2), own.toM(-61));

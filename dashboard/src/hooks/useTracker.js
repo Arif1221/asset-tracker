@@ -50,7 +50,8 @@ export function useTracker() {
   const buildModel = (rx, tag) => {
     const legacy = calibration[rx] || {};
     const pair = calibration[rx]?.tags?.[tag] || {};
-    return makeModel({ ...legacy, ...pair, mode: pair.mode ?? (pair.points ? "table" : legacy.mode) });
+    // a pair with its own points never borrows the shared profile's tx/n (measured with another tag)
+    return makeModel(pair.points ? pair : { ...legacy, ...pair, mode: pair.mode ?? legacy.mode });
   };
   const models = useMemo(() => {
     const m = {};

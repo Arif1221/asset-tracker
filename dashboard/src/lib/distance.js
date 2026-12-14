@@ -46,8 +46,11 @@ export function fitFormula(points) {
    mode "formula" (or <2 points):          d = 10^((tx - rssi) / (10 n)).            */
 export function makeModel(raw) {
   const pts = readPoints(raw);
-  const tx = raw?.tx ?? DEFAULT_CAL.tx;
-  const n = raw?.n ?? DEFAULT_CAL.n;
+  // Unsaved tx/n come from this pair's own points before the generic default (n 5.76 squashes far tags close)
+  const own = fitFormula(pts);
+  const ownFit = own && own.n > 0 ? own : null;
+  const tx = raw?.tx ?? ownFit?.tx ?? DEFAULT_CAL.tx;
+  const n = raw?.n ?? ownFit?.n ?? DEFAULT_CAL.n;
   const wantTable = (raw?.mode ?? "table") === "table";
 
   // A 0 m point weaker than the next one is the antennas detuning each other when touching, not distance:
